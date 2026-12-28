@@ -1,0 +1,333 @@
+/// Cloth, straps, chains and hair. Every point falls under gravity, drags on the air,
+/// is held to its neighbours by links, and may not sink into the body or stretch away from it.
+namespace ink
+
+pub const NOBODY: u32 = 4294967295
+
+/// Where the body carries each point (`t`) and which way is out (`tn`).
+pub fn carry(rest: [f32], nor: [f32], bi: [u32], bw: [f32], m: [f32], mut t: [f32], mut tn: [f32]) {
+    let n = rest.len() / 3
+    let i: u64 = 0
+    while i < n {
+        let x = rest[i * 3]
+        let y = rest[i * 3 + 1]
+        let z = rest[i * 3 + 2]
+        let u = nor[i * 3]
+        let v = nor[i * 3 + 1]
+        let w = nor[i * 3 + 2]
+        let r: u64 = 0
+        while r < 3 {
+            let pos: f32 = 0.0
+            let dir: f32 = 0.0
+            let k: u64 = 0
+            while k < 4 {
+                let q = bw[i * 4 + k]
+                if q > 0.0 {
+                    let o = bi[i * 4 + k].to_u64() * 12 + r * 4
+                    pos += q * (m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3])
+                    dir += q * (m[o] * u + m[o + 1] * v + m[o + 2] * w)
+                }
+                k += 1
+            }
+            t[i * 3 + r] = pos
+            tn[i * 3 + r] = dir
+            r += 1
+        }
+        i += 1
+    }
+}
+
+/// Keeps the vest's hanging straps in front of his moving thighs. `leg` is hip, knee, hip, knee.
+pub fn thighs(mut p: [f32], att: [u32], leg: [f32]) {
+    let i: u64 = 0
+    while i < att.len() {
+        if att[i] != NOBODY {
+            let j = i * 3
+            let k: u64 = 0
+            while k < 2 {
+                let a = k * 6
+                let ux = leg[a + 3] - leg[a]
+                let uy = leg[a + 4] - leg[a + 1]
+                let uz = leg[a + 5] - leg[a + 2]
+                let f = ((p[j] - leg[a]) * ux + (p[j + 1] - leg[a + 1]) * uy + (p[j + 2] - leg[a + 2]) * uz) / (ux * ux + uy * uy + uz * uz)
+                let t = below(above(f, 0.0 - 0.20), 1.0)
+                let dx = p[j] - leg[a] - ux * t
+                let dy = p[j + 1] - leg[a + 1] - uy * t
+                let dz = p[j + 2] - leg[a + 2] - uz * t
+                let d = std.f32.sqrt(dx * dx + dy * dy + dz * dz) + 0.000001
+                let r = 0.126 - 0.028 * above(t, 0.0)
+                if d < r {
+                    p[j] = p[j] + dx / d * (r - d)
+                    p[j + 1] = p[j + 1] + dy / d * (r - d)
+                    p[j + 2] = p[j + 2] + dz / d * (r - d)
+                }
+                k += 1
+            }
+        }
+        i += 1
+    }
+}
+
+test "a strap inside the thigh is pushed out in front" {
+    let p: [f32; 3] = [0.1, 0.8, 0.05]
+    let att: [u32; 1] = [0]
+    let leg: [f32; 12] = [0.1, 0.92, 0.0, 0.1, 0.52, 0.0, 0.0 - 0.1, 0.92, 0.0, 0.0 - 0.1, 0.52, 0.0]
+    thighs(mut p, att, leg)
+    assert p[2] > 0.11
+    assert p[2] < 0.13
+}
+
+/// One small step of time `h`. `a` runs 0..1 between the last body pose `t0` and this one `t1`.
+pub fn fall(mut p: [f32], mut q: [f32], t0: [f32], t1: [f32], tn: [f32], maxd: [f32], stiff: [f32], att: [u32], ci: [u32], cl: [f32], cs: [f32], garment: u64, free: f32, a: f32, h: f32, ax: f32, az: f32) {
+    let n = maxd.len()
+    let i: u64 = 0
+    while i < n {
+        let j = i * 3
+        let own = i < garment || att[i] != NOBODY
+        let loose = maxd[i] > 0.0 || (own && free > 0.0)
+        let bx: f32 = 0.0
+        let by: f32 = 0.0
+        let bz: f32 = 0.0
+        if att[i] != NOBODY {
+            let k = att[i].to_u64() * 3
+            bx = p[k] - (t0[k] + (t1[k] - t0[k]) * a)
+            by = p[k + 1] - (t0[k + 1] + (t1[k + 1] - t0[k + 1]) * a)
+            bz = p[k + 2] - (t0[k + 2] + (t1[k + 2] - t0[k + 2]) * a)
+        }
+        let tx = t0[j] + (t1[j] - t0[j]) * a + bx
+        let ty = t0[j + 1] + (t1[j + 1] - t0[j + 1]) * a + by
+        let tz = t0[j + 2] + (t1[j + 2] - t0[j + 2]) * a + bz
+        if loose {
+            let vx = p[j] - q[j]
+            let vy = p[j + 1] - q[j + 1]
+            let vz = p[j + 2] - q[j + 2]
+            q[j] = p[j]
+            q[j + 1] = p[j + 1]
+            q[j + 2] = p[j + 2]
+            let falling = own && free > 0.02
+            let k: f32 = if falling { 0.0 } else { stiff[i] }
+            let side: f32 = if falling { 0.035 } else { k }
+            let air: f32 = 0.014
+            p[j] = p[j] + vx + (ax * h - vx) * air + (tx - p[j]) * side
+            p[j + 1] = p[j + 1] + vy - 9.81 * h * h - vy * air + (ty - p[j + 1]) * k
+            p[j + 2] = p[j + 2] + vz + (az * h - vz) * air + (tz - p[j + 2]) * side
+        } else {
+            p[j] = tx
+            p[j + 1] = ty
+            p[j + 2] = tz
+            q[j] = tx
+            q[j + 1] = ty
+            q[j + 2] = tz
+        }
+        i += 1
+    }
+    let round: u64 = 0
+    let links = cl.len()
+    while round < 5 {
+        let c: u64 = 0
+        while c < links {
+            let ia = ci[c * 2].to_u64()
+            let ib = ci[c * 2 + 1].to_u64()
+            let wa: f32 = if maxd[ia] > 0.0 || (free > 0.0 && (ia < garment || att[ia] != NOBODY)) { 1.0 } else { 0.0 }
+            let wb: f32 = if maxd[ib] > 0.0 || (free > 0.0 && (ib < garment || att[ib] != NOBODY)) { 1.0 } else { 0.0 }
+            if wa + wb > 0.0 {
+                let u = ia * 3
+                let v = ib * 3
+                let dx = p[v] - p[u]
+                let dy = p[v + 1] - p[u + 1]
+                let dz = p[v + 2] - p[u + 2]
+                let d = std.f32.sqrt(dx * dx + dy * dy + dz * dz) + 0.000001
+                let k = (d - cl[c]) / d * cs[c] / (wa + wb)
+                p[u] = p[u] + dx * k * wa
+                p[u + 1] = p[u + 1] + dy * k * wa
+                p[u + 2] = p[u + 2] + dz * k * wa
+                p[v] = p[v] - dx * k * wb
+                p[v + 1] = p[v + 1] - dy * k * wb
+                p[v + 2] = p[v + 2] - dz * k * wb
+            }
+            c += 1
+        }
+        i = 0
+        while i < n {
+            let j = i * 3
+            let own = i < garment || att[i] != NOBODY
+            let room = maxd[i] + (if own { free } else { 0.0 })
+            if room > 0.0 {
+                let bx: f32 = 0.0
+                let by: f32 = 0.0
+                let bz: f32 = 0.0
+                if att[i] != NOBODY {
+                    let k = att[i].to_u64() * 3
+                    bx = p[k] - (t0[k] + (t1[k] - t0[k]) * a)
+                    by = p[k + 1] - (t0[k + 1] + (t1[k + 1] - t0[k + 1]) * a)
+                    bz = p[k + 2] - (t0[k + 2] + (t1[k + 2] - t0[k + 2]) * a)
+                }
+                let dx = p[j] - (t0[j] + (t1[j] - t0[j]) * a + bx)
+                let dy = p[j + 1] - (t0[j + 1] + (t1[j + 1] - t0[j + 1]) * a + by)
+                let dz = p[j + 2] - (t0[j + 2] + (t1[j + 2] - t0[j + 2]) * a + bz)
+                // the body is in the way: slide along it, with a little rub
+                let into = dx * tn[j] + dy * tn[j + 1] + dz * tn[j + 2] + 0.003
+                let ex: f32 = 0.0
+                let ey: f32 = 0.0
+                let ez: f32 = 0.0
+                if into < 0.0 {
+                    ex = 0.0 - into * tn[j]
+                    ey = 0.0 - into * tn[j + 1]
+                    ez = 0.0 - into * tn[j + 2]
+                    q[j] = q[j] + (p[j] - q[j]) * 0.05
+                    q[j + 1] = q[j + 1] + (p[j + 1] - q[j + 1]) * 0.05
+                    q[j + 2] = q[j + 2] + (p[j + 2] - q[j + 2]) * 0.05
+                }
+                let l = std.f32.sqrt((dx + ex) * (dx + ex) + (dy + ey) * (dy + ey) + (dz + ez) * (dz + ez)) + 0.000001
+                let s: f32 = if l > room { room / l } else { 1.0 }
+                p[j] = p[j] + (dx + ex) * s - dx
+                p[j + 1] = above(p[j + 1] + (dy + ey) * s - dy, 0.004)
+                p[j + 2] = p[j + 2] + (dz + ez) * s - dz
+            }
+            i += 1
+        }
+        round += 1
+    }
+}
+
+/// Lifts the garment off him and lets go.
+pub fn drop(mut s: [f32], mut p: [f32], mut q: [f32], t1: [f32], att: [u32], garment: u64, up: f32) {
+    s[4] = up + 0.10
+    s[7] = 0.55
+    let i: u64 = 0
+    while i < att.len() {
+        if i < garment || att[i] != NOBODY {
+            let j = i * 3
+            p[j] = t1[j] * 1.07
+            p[j + 1] = t1[j + 1] + up
+            p[j + 2] = t1[j + 2] * 1.07
+            q[j] = p[j]
+            q[j + 1] = p[j + 1]
+            q[j + 2] = p[j + 2]
+        }
+        i += 1
+    }
+}
+
+/// How far each drawn corner has moved, from the few points nearest to it.
+pub fn blend(p: [f32], t: [f32], ni: [u32], nw: [f32], mut out: [f32]) {
+    let n = out.len() / 3
+    let i: u64 = 0
+    while i < n {
+        let x: f32 = 0.0
+        let y: f32 = 0.0
+        let z: f32 = 0.0
+        let k: u64 = 0
+        while k < 4 {
+            let w = nw[i * 4 + k]
+            if w > 0.0 {
+                let j = ni[i * 4 + k].to_u64() * 3
+                x += w * (p[j] - t[j])
+                y += w * (p[j + 1] - t[j + 1])
+                z += w * (p[j + 2] - t[j + 2])
+            }
+            k += 1
+        }
+        out[i * 3] = x
+        out[i * 3 + 1] = y
+        out[i * 3 + 2] = z
+        i += 1
+    }
+}
+
+/// Which way a rope runs at each of its points. `rope` is 1 at its start, 2 along it, 3 at its end.
+pub fn along(p: [f32], rope: [u32], mut d: [f32]) {
+    let i: u64 = 0
+    while i < rope.len() {
+        if rope[i] > 0 {
+            let a = if rope[i] == 1 { i } else { i - 1 }
+            let b = if rope[i] == 3 { i } else { i + 1 }
+            let x = p[b * 3] - p[a * 3]
+            let y = p[b * 3 + 1] - p[a * 3 + 1]
+            let z = p[b * 3 + 2] - p[a * 3 + 2]
+            let l = std.f32.sqrt(x * x + y * y + z * z) + 0.000001
+            d[i * 3] = x / l
+            d[i * 3 + 1] = y / l
+            d[i * 3 + 2] = z / l
+        }
+        i += 1
+    }
+}
+
+/// Turns the flesh of a strap, link or lock with its rope, so a flat strap stays flat when it swings.
+pub fn twist(d0: [f32], d1: [f32], m: [f32], bi: [u32], rope: [u32], ni: [u32], nw: [f32], off: [f32], mut out: [f32]) {
+    let n = out.len() / 3
+    let i: u64 = 0
+    while i < n {
+        let a = ni[i * 4].to_u64()
+        if rope[a] > 0 && nw[i * 4] + nw[i * 4 + 1] > 0.5 {
+            let b = ni[i * 4 + 1].to_u64()
+            let wa = nw[i * 4]
+            let wb = nw[i * 4 + 1]
+            let ax = d0[a * 3] * wa + d0[b * 3] * wb
+            let ay = d0[a * 3 + 1] * wa + d0[b * 3 + 1] * wb
+            let az = d0[a * 3 + 2] * wa + d0[b * 3 + 2] * wb
+            let bx = d1[a * 3] * wa + d1[b * 3] * wb
+            let by = d1[a * 3 + 1] * wa + d1[b * 3 + 1] * wb
+            let bz = d1[a * 3 + 2] * wa + d1[b * 3 + 2] * wb
+            let la = std.f32.sqrt(ax * ax + ay * ay + az * az) + 0.000001
+            let lb = std.f32.sqrt(bx * bx + by * by + bz * bz) + 0.000001
+            let ll = la * lb
+            let vx = (ay * bz - az * by) / ll
+            let vy = (az * bx - ax * bz) / ll
+            let vz = (ax * by - ay * bx) / ll
+            let c = above((ax * bx + ay * by + az * bz) / ll, 0.0 - 0.95)
+            let o = bi[a * 4].to_u64() * 12
+            let rx = off[i * 3]
+            let ry = off[i * 3 + 1]
+            let rz = off[i * 3 + 2]
+            let x = m[o] * rx + m[o + 1] * ry + m[o + 2] * rz
+            let y = m[o + 4] * rx + m[o + 5] * ry + m[o + 6] * rz
+            let z = m[o + 8] * rx + m[o + 9] * ry + m[o + 10] * rz
+            let k = (vx * x + vy * y + vz * z) / (1.0 + c)
+            out[i * 3] = out[i * 3] + x * c + (vy * z - vz * y) + vx * k - x
+            out[i * 3 + 1] = out[i * 3 + 1] + y * c + (vz * x - vx * z) + vy * k - y
+            out[i * 3 + 2] = out[i * 3 + 2] + z * c + (vx * y - vy * x) + vz * k - z
+        }
+        i += 1
+    }
+}
+
+test "a strap that swings level turns its width with it" {
+    let d0: [f32; 6] = [0.0, 0.0 - 1.0, 0.0, 0.0, 0.0 - 1.0, 0.0]
+    let d1: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    let m: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    let bi: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let rope: [u32; 2] = [1, 3]
+    let ni: [u32; 4] = [0, 1, 0, 0]
+    let nw: [f32; 4] = [0.5, 0.5, 0.0, 0.0]
+    let off: [f32; 3] = [0.02, 0.0, 0.0]
+    let out: [f32; 3] = [0.0, 0.0, 0.0]
+    twist(d0, d1, m, bi, rope, ni, nw, off, mut out)
+    assert std.f32.abs(out[0] + 0.02) < 0.0001
+    assert std.f32.abs(out[1] - 0.02) < 0.0001
+}
+
+test "a strap hangs, keeps its length and stays out of the body" {
+    let rest: [f32; 12] = [0.0, 1.0, 0.1, 0.1, 1.0, 0.1, 0.2, 1.0, 0.1, 0.3, 1.0, 0.1]
+    let p: [f32; 12] = [0.0, 1.0, 0.1, 0.1, 1.0, 0.1, 0.2, 1.0, 0.1, 0.3, 1.0, 0.1]
+    let q: [f32; 12] = [0.0, 1.0, 0.1, 0.1, 1.0, 0.1, 0.2, 1.0, 0.1, 0.3, 1.0, 0.1]
+    let tn: [f32; 12] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]
+    let maxd: [f32; 4] = [0.0, 0.5, 0.5, 0.5]
+    let stiff: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let att: [u32; 4] = [NOBODY, NOBODY, NOBODY, NOBODY]
+    let ci: [u32; 6] = [0, 1, 1, 2, 2, 3]
+    let cl: [f32; 3] = [0.1, 0.1, 0.1]
+    let cs: [f32; 3] = [1.0, 1.0, 1.0]
+    let k: u64 = 0
+    while k < 1200 {
+        fall(mut p, mut q, rest, rest, tn, maxd, stiff, att, ci, cl, cs, 0, 0.0, 1.0, 0.0083, 0.0, 0.0)
+        k += 1
+    }
+    assert p[1] == 1.0
+    assert p[10] < 0.76
+    assert p[10] > 0.66
+    assert p[11] > 0.09
+}
+
+

@@ -1,0 +1,582 @@
+/// Moves the characters: running any way while aiming another, jumping, landing, falling down when popped,
+/// both hands on the gun and through its reload, and the ink that sticks to them.
+///
+/// Metres, y up, a character faces +z and has the left hand at +x. A bone's matrix is 12 numbers, row by row.
+/// `s` is one character's state, `w` what the match says about them this moment.
+namespace ink
+
+pub const SPINE: u64 = 22
+pub const S_CLOCK: u64 = 0
+pub const S_PHASE: u64 = 1
+pub const S_RUN: u64 = 2
+pub const S_AIR: u64 = 3
+/// 4 and 7 belong to the cloth: how free it is, and for how long.
+pub const S_TURN: u64 = 5
+pub const S_HIPS: u64 = 6
+pub const S_KICK: u64 = 8
+pub const S_FIST: u64 = 9
+pub const S_HURT: u64 = 10
+pub const S_DIE: u64 = 11
+pub const S_LAND: u64 = 12
+pub const S_PITCH: u64 = 13
+pub const S_WAY: u64 = 14
+pub const S_VX: u64 = 15
+pub const S_VZ: u64 = 16
+/// The kick of each pistol by itself.
+pub const S_KL: u64 = 17
+pub const S_KR: u64 = 18
+/// How far they have relaxed into their own pose, in the lobby.
+pub const S_STYLE: u64 = 19
+
+pub const W_VX: u64 = 0
+pub const W_VZ: u64 = 1
+pub const W_YAW: u64 = 2
+pub const W_PITCH: u64 = 3
+pub const W_AIR: u64 = 4
+pub const W_VUP: u64 = 5
+pub const W_GUN: u64 = 6
+pub const W_LOAD: u64 = 7
+pub const W_FLASH: u64 = 8
+pub const W_GONE: u64 = 9
+pub const W_FIRED: u64 = 10
+pub const W_DT: u64 = 11
+pub const W_CLEAN: u64 = 12
+pub const W_HAND: u64 = 13
+/// 1 behind an ink cannon.
+pub const W_POST: u64 = 14
+/// 1 while they stand and show off.
+pub const W_STYLE: u64 = 15
+/// Yard units in a metre.
+pub const METRE: f32 = 5.6
+
+@inline
+pub fn above(x: f32, lo: f32) -> f32 { if x > lo { x } else { lo } }
+@inline
+pub fn below(x: f32, hi: f32) -> f32 { if x < hi { x } else { hi } }
+@inline
+priv fn dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline
+priv fn cross(a: V3, b: V3) -> V3 { v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+@inline
+priv fn unit(a: V3) -> V3 { times(a, 1.0 / (std.f32.sqrt(dot(a, a)) + 0.0000001)) }
+@inline
+priv fn place(j: [f32], b: u64) -> V3 { v3(j[b * 3], j[b * 3 + 1], j[b * 3 + 2]) }
+@inline
+priv fn spun(m: [f32], o: u64, d: V3) -> V3 { v3(m[o] * d.x + m[o + 1] * d.y + m[o + 2] * d.z, m[o + 4] * d.x + m[o + 5] * d.y + m[o + 6] * d.z, m[o + 8] * d.x + m[o + 9] * d.y + m[o + 10] * d.z) }
+
+/// How each gun is carried: in from the shoulder, up, forward, metres per gun unit, how far the upper body turns side on.
+const CARRY: [f32; 30] = [
+    -0.005, -0.085, 0.315, 0.084, 0.84,
+    -0.005, -0.075, 0.345, 0.078, 0.80,
+    -0.050, 0.110, 0.225, 0.078, 0.42,
+    -0.005, -0.085, 0.345, 0.077, 0.84,
+    0.040, -0.070, 0.370, 0.060, 0.08,
+    -0.005, -0.075, 0.330, 0.078, 0.76,
+]
+/// Showing off, Volt then Ash, six guns: where the gun points, where its top looks, where it is from the right shoulder
+/// (each as right, up, ahead), and whether the left hand rests on the hip.
+const SHOW: [f32; 120] = [
+    -0.52, 0.66, 0.54, 0.10, 0.60, -0.79, -0.075, -0.30, 0.25, 0.0,
+    0.12, 0.60, -0.79, 0.0, -0.79, -0.60, 0.075, -0.030, 0.215, 1.0,
+    0.0, 0.16, 0.98, 0.0, 0.98, -0.16, 0.088, 0.120, 0.225, 1.0,
+    0.16, 0.95, 0.22, 0.0, 0.22, -0.97, 0.090, -0.13, 0.27, 1.0,
+    0.14, 0.95, 0.24, 0.0, 0.24, -0.97, 0.080, -0.10, 0.25, 0.0,
+    0.34, 0.86, 0.38, 0.0, 0.40, -0.91, 0.120, -0.26, 0.17, 1.0,
+    0.12, 0.60, -0.79, 0.0, -0.79, -0.60, 0.075, -0.030, 0.215, 1.0,
+    -0.52, 0.66, 0.54, 0.10, 0.60, -0.79, -0.075, -0.30, 0.25, 0.0,
+    0.0, 0.16, 0.98, 0.0, 0.98, -0.16, 0.088, 0.120, 0.225, 1.0,
+    0.16, 0.95, 0.22, 0.0, 0.22, -0.97, 0.090, -0.13, 0.27, 1.0,
+    0.14, 0.95, 0.24, 0.0, 0.24, -0.97, 0.080, -0.10, 0.25, 0.0,
+    0.34, 0.86, 0.38, 0.0, 0.40, -0.91, 0.120, -0.26, 0.17, 1.0,
+]
+/// Where the left wrist is while the hand carries a tank through a reload, from its own place on the gun.
+const CARRYING: V3 = V3 { x: -0.72, y: -0.42, z: -0.05 }
+
+@inline
+priv fn short_way(a: f32) -> f32 {
+    let x = a
+    while x > 3.14159265 { x -= 6.2831853 }
+    while x < -3.14159265 { x += 6.2831853 }
+    x
+}
+
+/// Runs the clocks and eases everything towards what the match says.
+pub fn feel(mut s: [f32], w: [f32]) {
+    let dt = w[W_DT]
+    s[S_CLOCK] += dt
+    s[S_TURN] = 3.14159265 - w[W_YAW]
+    s[S_PITCH] += (w[W_PITCH] - s[S_PITCH]) * below(dt * 24.0, 1.0)
+    let fx = std.f32.sin(w[W_YAW])
+    let fz = 0.0 - std.f32.cos(w[W_YAW])
+    let ease = below(dt * 14.0, 1.0)
+    s[S_VX] += (w[W_VX] - s[S_VX]) * ease
+    s[S_VZ] += (w[W_VZ] - s[S_VZ]) * ease
+    let ahead = s[S_VX] * fx + s[S_VZ] * fz
+    let side = 0.0 - s[S_VX] * fz + s[S_VZ] * fx
+    let speed = std.f32.sqrt(ahead * ahead + side * side)
+    let run = below(speed / 0.5, 1.15)
+    s[S_RUN] = run
+    // Backwards steps are forward steps played the other way round.
+    let a: f32 = if speed > 0.02 { std.f32.atan2(side, ahead) } else { 0.0 }
+    let way: f32 = if s[S_WAY] < 0.0 { if std.f32.abs(a) > 1.35 { -1.0 } else { 1.0 } } else { if std.f32.abs(a) > 1.80 { -1.0 } else { 1.0 } }
+    s[S_WAY] = way
+    let hips = 0.0 - (if way < 0.0 { short_way(a + 3.14159265) } else { a }) * 0.85 * below(run * 2.0, 1.0)
+    s[S_HIPS] += (hips - s[S_HIPS]) * below(dt * 10.0, 1.0)
+    s[S_PHASE] = short_way(s[S_PHASE] + dt * way * (if run > 0.05 { 5.0 + 8.5 * run } else { 0.0 }))
+    let wasup = s[S_AIR]
+    s[S_AIR] += (w[W_AIR] - s[S_AIR]) * below(dt * 16.0, 1.0)
+    if w[W_AIR] < 0.5 && wasup > 0.6 && s[S_LAND] <= 0.0 { s[S_LAND] = 1.0 }
+    s[S_LAND] = above(s[S_LAND] - dt * 4.2, 0.0)
+    if w[W_FIRED] > 0.5 {
+        s[S_KICK] = if w[W_GUN] == 4.0 { 0.25 } else { 1.0 }
+        // 0 the right pistol, 1 the left, 2 both together, as in a burst.
+        if w[W_HAND] > 0.5 { s[S_KL] = 1.0 }
+        if w[W_HAND] < 0.5 || w[W_HAND] > 1.5 { s[S_KR] = 1.0 }
+    }
+    s[S_KICK] *= std.f32.exp(dt * -13.0)
+    s[S_KL] *= std.f32.exp(dt * -11.0)
+    s[S_KR] *= std.f32.exp(dt * -11.0)
+    s[S_HURT] = above(w[W_FLASH], s[S_HURT] * std.f32.exp(dt * -9.0))
+    s[S_DIE] = if w[W_GONE] > 0.0 { below(s[S_DIE] + dt * 2.4, 1.0) } else { 0.0 }
+    s[S_FIST] += ((if s[S_DIE] > 0.0 { 0.15 } else { 0.86 }) - s[S_FIST]) * below(dt * 9.0, 1.0)
+    s[S_STYLE] += (w[W_STYLE] - s[S_STYLE]) * below(dt * 5.0, 1.0)
+    if s[7] > 0.0 { s[7] -= dt } else { s[4] = above(s[4] - dt * 1.1, 0.0) }
+}
+
+@inline
+priv fn bend(mut a: [f32], b: u64, x: f32, y: f32, z: f32) {
+    a[b * 3] = x
+    a[b * 3 + 1] = y
+    a[b * 3 + 2] = z
+}
+
+/// The angles of every bone below the wrists' reach. The arms are placed later, onto the gun.
+priv fn stance(s: [f32], w: [f32], mut a: [f32]) {
+    let i: u64 = 0
+    while i < a.len() {
+        a[i] = 0.0
+        i += 1
+    }
+    let gun = std.num.min(w[W_GUN].to_u64(), 5)
+    let t = s[S_CLOCK]
+    let die = s[S_DIE] * s[S_DIE] * (3.0 - 2.0 * s[S_DIE])
+    let live = 1.0 - die
+    let r = below(s[S_RUN], 1.0) * live * (1.0 - s[S_AIR] * 0.8)
+    let still = above(1.0 - s[S_RUN] * 2.0, 0.0) * (1.0 - s[S_AIR])
+    let sn = std.f32.sin(s[S_PHASE])
+    let two = std.f32.cos(s[S_PHASE] * 2.0)
+    let breath = std.f32.sin(t * 1.7)
+    let land = std.f32.sin(s[S_LAND] * 3.14159) * (0.4 + 0.6 * s[S_LAND])
+    let side_on = CARRY[gun * 5 + 4] * live * (if w[W_POST] > 0.5 { 0.0 } else { 1.0 - 0.75 * s[S_STYLE] })
+    let hips = s[S_HIPS] * live
+    let up = s[S_PITCH] * live
+    let lean = s[S_WAY] * 0.17 * r + 0.20 * land
+    bend(mut a, 0, lean - 1.42 * die, hips - side_on * 0.35 + 0.10 * sn * r, 0.05 * std.f32.cos(s[S_PHASE]) * r)
+    let back = (0.0 - hips - side_on * 0.65 - 0.13 * sn * r) / 3.0
+    let hurt = s[S_HURT] * live
+    bend(mut a, 1, 0.03 * r + 0.10 * land - up * 0.14 - 0.10 * hurt, back, 0.0 - 0.02 * std.f32.cos(s[S_PHASE]) * r)
+    bend(mut a, 2, 0.012 * breath + 0.05 * r - up * 0.17 - 0.08 * hurt, back, 0.05 * hurt)
+    bend(mut a, 3, 0.010 * breath + 0.02 * two * r - up * 0.17 + 0.05 * s[S_KICK] * -1.0, back, 0.0)
+    bend(mut a, 4, 0.0 - lean * 0.45 - up * 0.16 + 0.15 * hurt, side_on * 0.45 - 0.02 * sn * r, 0.0)
+    bend(mut a, 5, 0.0 - lean * 0.45 - up * 0.26 + 0.20 * hurt + 0.35 * die, side_on * 0.52 + 0.05 * std.f32.sin(t * 0.6) * still, 0.0 - 0.07 * side_on)
+    let k: u64 = 0
+    while k < 2 {
+        let q: f32 = if k == 0 { 1.0 } else { -1.0 }
+        let p = if k == 0 { s[S_PHASE] } else { s[S_PHASE] + 3.14159265 }
+        let f = std.f32.sin(p)
+        let arm = 6 + k * 4
+        let leg = 14 + k * 4
+        bend(mut a, arm, 0.0, 0.0, q * 0.012 * breath)
+        bend(mut a, arm + 1, 0.0 - 0.5 * die, 0.0, q * 0.55 * die)
+        bend(mut a, arm + 2, 0.0 - 0.35 * die, 0.0, 0.0)
+        let air = s[S_AIR] * live
+        let fall = below(above(0.0 - w[W_VUP], 0.0), 1.0)
+        let crouch = land * 0.85
+        // One foot ahead of the other when standing, knees soft.
+        let thigh = 0.0 - 0.80 * f * r + (if k == 0 { -0.20 } else { 0.13 }) * still * live - (if k == 0 { 0.85 } else { 0.35 }) * air * (1.0 - 0.45 * fall) - crouch - 0.25 * die * (if k == 0 { 1.4 } else { 0.5 })
+        let knee = (0.16 + 1.20 * above(std.f32.cos(p - 0.35), 0.0)) * r + 0.17 * still * live + (if k == 0 { 1.15 } else { 0.95 }) * air * (1.0 - 0.45 * fall) + crouch * 1.7 + 0.5 * die * (if k == 0 { 1.4 } else { 0.5 })
+        let push = above(0.0 - std.f32.sin(p + 0.35), 0.0)
+        bend(mut a, leg, thigh, 0.0, q * (0.075 * still + 0.05 * air + 0.16 * die))
+        bend(mut a, leg + 1, knee, 0.0, 0.0)
+        bend(mut a, leg + 2, 0.0 - (thigh + knee) * 0.80 * live - lean * 0.6 + 0.65 * push * push * r + 0.45 * air, 0.0, 0.0 - q * 0.06 * still)
+        bend(mut a, leg + 3, 0.0 - 0.45 * push * push * r, 0.0, 0.0)
+        k += 1
+    }
+    // The left shoulder comes forward to reach the front of a long gun.
+    if gun != 4 && w[W_POST] < 0.5 { a[19] -= 0.40 * live * (1.0 - s[S_STYLE]) }
+    // Weight on one leg, a hip out, the head a little to one side.
+    let y = s[S_STYLE] * live
+    if y > 0.001 {
+        a[2] += 0.075 * y
+        a[5] -= 0.045 * y
+        a[8] -= 0.050 * y
+        a[11] -= 0.030 * y
+        a[1] += 0.10 * y
+        a[7] -= 0.06 * y
+        a[15] += 0.05 * y
+        a[16] += (0.16 * std.f32.sin(t * 0.5) - 0.02) * y
+        a[17] += (0.07 + 0.02 * std.f32.sin(t * 0.8)) * y
+        a[42] -= 0.17 * y
+        a[45] += 0.30 * y
+        a[48] -= 0.13 * y
+        a[44] += 0.02 * y
+        a[56] -= 0.09 * y
+    }
+}
+
+/// How far one finger joint bends: a loose hand at 0, closed round a grip at 1. Two joints to a finger, thumb first.
+priv fn finger(i: u64, fist: f32, t: f32) -> f32 {
+    let f = (i / 2) % 5
+    let tip = i % 2 == 1
+    if f == 0 { return 0.05 + (if tip { 0.55 } else { 0.42 }) * fist }
+    0.07 + 0.025 * std.f32.sin(t * 1.3 + f.to_f32() * 0.5) * (1.0 - fist) + (if tip { 1.35 } else { 1.05 }) * fist
+}
+
+/// Matrices for bones `from` to `to`, parents first. Bones past the 22nd turn about their own hinge lines.
+priv fn build(s: [f32], joint: [f32], parent: [u32], a: [f32], curl: [f32], mut m: [f32], from: u64, to: u64) {
+    let count = parent.len()
+    let b = from
+    while b < to {
+        let o = b * 12
+        let l: [f32; 12] = [0.0; 12]
+        if b >= SPINE {
+            let h = (count + b - SPINE) * 3
+            let g = curl[b - SPINE]
+            let c = std.f32.cos(g)
+            let n = std.f32.sin(g)
+            let v = 1.0 - c
+            let x = joint[h]
+            let y = joint[h + 1]
+            let z = joint[h + 2]
+            l[0] = c + x * x * v
+            l[1] = x * y * v - z * n
+            l[2] = x * z * v + y * n
+            l[4] = y * x * v + z * n
+            l[5] = c + y * y * v
+            l[6] = y * z * v - x * n
+            l[8] = z * x * v - y * n
+            l[9] = z * y * v + x * n
+            l[10] = c + z * z * v
+        } else {
+            let turn: f32 = if b == 0 { s[S_TURN] } else { 0.0 }
+            let cx = std.f32.cos(a[b * 3])
+            let sx = std.f32.sin(a[b * 3])
+            let cy = std.f32.cos(a[b * 3 + 1] + turn)
+            let sy = std.f32.sin(a[b * 3 + 1] + turn)
+            let cz = std.f32.cos(a[b * 3 + 2])
+            let sz = std.f32.sin(a[b * 3 + 2])
+            l[0] = cy * cz + sy * sx * sz
+            l[1] = sy * sx * cz - cy * sz
+            l[2] = sy * cx
+            l[4] = cx * sz
+            l[5] = cx * cz
+            l[6] = 0.0 - sx
+            l[8] = cy * sx * sz - sy * cz
+            l[9] = sy * sz + cy * sx * cz
+            l[10] = cy * cx
+        }
+        let j = place(joint, b)
+        let turned = spun(l, 0, j)
+        l[3] = j.x - turned.x
+        l[7] = j.y - turned.y
+        l[11] = j.z - turned.z
+        let r: u64 = 0
+        while r < 3 {
+            let c: u64 = 0
+            while c < 4 {
+                if b == 0 { m[o + r * 4 + c] = l[r * 4 + c] } else {
+                    let k = parent[b].to_u64() * 12 + r * 4
+                    m[o + r * 4 + c] = m[k] * l[c] + m[k + 1] * l[4 + c] + m[k + 2] * l[8 + c] + (if c == 3 { m[k + 3] } else { 0.0 })
+                }
+                c += 1
+            }
+            r += 1
+        }
+        b += 1
+    }
+}
+
+/// Turns bone `b` with its parent `p`, then the shortest way so that its rest direction `d0` points along `d1`, joint at `at`.
+priv fn point_bone(joint: [f32], mut m: [f32], b: u64, p: u64, at: V3, d0: V3, d1: V3) {
+    let v = unit(spun(m, p * 12, d0))
+    let x = cross(v, d1)
+    let c = above(dot(v, d1), -0.98)
+    let k = 1.0 / (1.0 + c)
+    let r: [f32; 9] = [c + x.x * x.x * k, x.x * x.y * k - x.z, x.x * x.z * k + x.y, x.y * x.x * k + x.z, c + x.y * x.y * k, x.y * x.z * k - x.x, x.z * x.x * k - x.y, x.z * x.y * k + x.x, c + x.z * x.z * k]
+    let q = p * 12
+    let o = b * 12
+    let i: u64 = 0
+    while i < 3 {
+        let e: u64 = 0
+        while e < 3 {
+            m[o + i * 4 + e] = r[i * 3] * m[q + e] + r[i * 3 + 1] * m[q + 4 + e] + r[i * 3 + 2] * m[q + 8 + e]
+            e += 1
+        }
+        i += 1
+    }
+    let t = spun(m, o, place(joint, b))
+    m[o + 3] = at.x - t.x
+    m[o + 7] = at.y - t.y
+    m[o + 11] = at.z - t.z
+}
+
+/// Bends one arm so that the wrist is at `goal`, the elbow towards `out`, fingers along `d` and palm to `n`.
+priv fn reach(joint: [f32], mut m: [f32], up: u64, mid: u64, goal: V3, out: V3, d: V3, n: V3) {
+    let j0 = place(joint, up)
+    let j1 = place(joint, up + 1)
+    let j2 = place(joint, up + 2)
+    let u = less(j1, j0)
+    let l = less(j2, j1)
+    let lu = std.f32.sqrt(dot(u, u))
+    let ll = std.f32.sqrt(dot(l, l))
+    let s = through(m, (up - 1) * 12, j0)
+    let far = less(goal, s)
+    let len = std.f32.sqrt(dot(far, far)) + 0.000001
+    let dir = times(far, 1.0 / len)
+    let r = below(above(len, 0.12), (lu + ll) * 0.997)
+    let along = (lu * lu - ll * ll + r * r) / (2.0 * r)
+    let high = std.f32.sqrt(above(lu * lu - along * along, 0.0))
+    let pole = unit(less(out, times(dir, dot(out, dir))))
+    let elbow = plus(s, plus(times(dir, along), times(pole, high)))
+    let wrist = plus(s, times(dir, r))
+    point_bone(joint, mut m, up, up - 1, s, u, unit(less(elbow, s)))
+    point_bone(joint, mut m, up + 1, up, elbow, l, unit(less(wrist, elbow)))
+    // The hand: fingers and palm at rest against fingers and palm on the gun.
+    let h = up + 2
+    let f0 = unit(less(place(joint, mid), j2))
+    let hinge = place(joint, joint.len() / 3 - 20 + (mid - SPINE))
+    let p0 = unit(cross(hinge, f0))
+    let q0 = cross(f0, p0)
+    let f1 = unit(d)
+    let p1 = unit(less(n, times(f1, dot(n, f1))))
+    let q1 = cross(f1, p1)
+    let o = h * 12
+    m[o] = f1.x * f0.x + p1.x * p0.x + q1.x * q0.x
+    m[o + 1] = f1.x * f0.y + p1.x * p0.y + q1.x * q0.y
+    m[o + 2] = f1.x * f0.z + p1.x * p0.z + q1.x * q0.z
+    m[o + 4] = f1.y * f0.x + p1.y * p0.x + q1.y * q0.x
+    m[o + 5] = f1.y * f0.y + p1.y * p0.y + q1.y * q0.y
+    m[o + 6] = f1.y * f0.z + p1.y * p0.z + q1.y * q0.z
+    m[o + 8] = f1.z * f0.x + p1.z * p0.x + q1.z * q0.x
+    m[o + 9] = f1.z * f0.y + p1.z * p0.y + q1.z * q0.y
+    m[o + 10] = f1.z * f0.z + p1.z * p0.z + q1.z * q0.z
+    let t = spun(m, o, j2)
+    m[o + 3] = wrist.x - t.x
+    m[o + 7] = wrist.y - t.y
+    m[o + 11] = wrist.z - t.z
+}
+
+@inline
+priv fn taken(i: u64) -> V3 { v3(HOLDS[i], HOLDS[i + 1], HOLDS[i + 2]) }
+@inline
+priv fn mix(a: V3, b: V3, t: f32) -> V3 { plus(times(a, 1.0 - t), times(b, t)) }
+
+/// A direction given as right, up and ahead of the one who stands there.
+@inline
+priv fn toward(right: V3, front: V3, a: V3) -> V3 { plus(plus(times(right, a.x), v3(0.0, a.y, 0.0)), times(front, a.z)) }
+
+/// The whole body for this moment. `o` is the gun's reload rig; its own matrix goes to o[94].
+pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], mut m: [f32], mut o: [f32], small: f32) {
+    stance(s, w, mut a)
+    let curl: [f32; 20] = [0.0; 20]
+    let bone: u64 = 0
+    while bone < 20 {
+        curl[bone] = finger(bone, s[S_FIST], s[S_CLOCK])
+        bone += 1
+    }
+    build(s, joint, parent, a, curl, mut m, 0, SPINE)
+    let die = s[S_DIE] * s[S_DIE] * (3.0 - 2.0 * s[S_DIE])
+    // The lower foot carries the body; a fallen one lies on its back.
+    let low: f32 = 9.0
+    let f: u64 = 16
+    while f < SPINE {
+        let j = place(joint, f)
+        let p = through(m, f * 12, j)
+        low = below(low, p.y - j.y)
+        if f == 17 { f = 20 } else { f += 1 }
+    }
+    let hip = through(m, 0, place(joint, 0))
+    let lift = (0.0 - low) * (1.0 - die) + (0.15 - hip.y) * die
+    let b: u64 = 0
+    while b < SPINE {
+        m[b * 12 + 7] += lift
+        b += 1
+    }
+    let gun = std.num.min(w[W_GUN].to_u64(), 5)
+    reload(mut o, gun, w[W_LOAD], 0.1)
+    if gun == 4 && w[W_LOAD] <= 0.0 { kickback(mut o, s[S_KL], s[S_KR]) }
+    // The gun: at the right shoulder, along the aim, moved about by the reload.
+    let e = gun * 5
+    // Ash is broader, so his guns sit a little further out, and are a touch smaller for his reach.
+    let big: f32 = if small < 0.95 { 0.0 } else { 1.0 }
+    let size = CARRY[e + 3] * (if small < 0.95 { small } else { 0.93 })
+    let wide: f32 = if gun == 4 { 0.0 } else { if gun == 2 { 0.028 } else { 0.034 + 0.018 * big } }
+    let th = s[S_TURN]
+    let pit = s[S_PITCH] + s[S_KICK] * (if gun == 2 { 0.16 } else { 0.07 }) - 0.30 * std.f32.sin(s[S_LAND] * 3.14159) * 0.4
+    let sp = std.f32.sin(pit)
+    let cp = std.f32.cos(pit)
+    let st = std.f32.sin(th)
+    let ct = std.f32.cos(th)
+    let ahead = v3(st * cp, sp, ct * cp)
+    let up = v3(0.0 - st * sp, cp, 0.0 - ct * sp)
+    let right = v3(0.0 - ct, 0.0, st)
+    let shoulder = through(m, 120, place(joint, 11))
+    let back = CARRY[e + 2] * small + wide * 0.35 - s[S_KICK] * (if gun == 2 { 0.09 } else { 0.035 })
+    let at = plus(shoulder, plus(times(right, wide - CARRY[e]), plus(times(up, CARRY[e + 1]), times(ahead, back))))
+    let out = right
+    let y = s[S_STYLE] * s[S_STYLE] * (3.0 - 2.0 * s[S_STYLE]) * (1.0 - die)
+    let pose = ((if small < 0.95 { 0 } else { 6 }) + gun) * 10
+    let front = v3(st, 0.0, ct)
+    if y > 0.001 {
+        let sway = 0.03 * std.f32.sin(s[S_CLOCK] * 1.1)
+        ahead = unit(mix(ahead, toward(out, front, v3(SHOW[pose] + sway, SHOW[pose + 1], SHOW[pose + 2])), y))
+        let top = mix(up, toward(out, front, v3(SHOW[pose + 3], SHOW[pose + 4], SHOW[pose + 5])), y)
+        up = unit(less(top, times(ahead, dot(top, ahead))))
+        right = cross(ahead, up)
+        let there = plus(shoulder, times(toward(out, front, v3(SHOW[pose + 6], SHOW[pose + 7] + 0.004 * std.f32.sin(s[S_CLOCK] * 1.7), SHOW[pose + 8])), small))
+        at = mix(at, there, y)
+        if gun == 4 {
+            // The left pistol hangs by the hip, on its own.
+            let al = toward(out, front, v3(-0.22, -0.80, 0.56))
+            let ul = toward(out, front, v3(-0.15, 0.56, 0.80))
+            let pl = less(plus(through(m, 72, place(joint, 7)), times(toward(out, front, v3(-0.13, -0.42, 0.16)), small)), at)
+            let a2 = unit(mix(v3(1.0, 0.0, 0.0), v3(dot(al, ahead), dot(al, up), dot(al, right)), y))
+            let u1 = mix(v3(0.0, 1.0, 0.0), v3(dot(ul, ahead), dot(ul, up), dot(ul, right)), y)
+            let u2 = unit(less(u1, times(a2, dot(u1, a2))))
+            let r2 = cross(a2, u2)
+            let p2 = mix(v3(o[37], o[41], o[45]), times(v3(dot(pl, ahead), dot(pl, up), dot(pl, right)), 1.0 / size), y)
+            for k in 0..4u64 {
+                let n: u64 = if k == 0 { 34 } else { if k == 1 { 46 } else { if k == 2 { 58 } else { LEFT_HAND } } }
+                o[n] = a2.x
+                o[n + 1] = u2.x
+                o[n + 2] = r2.x
+                o[n + 3] = p2.x
+                o[n + 4] = a2.y
+                o[n + 5] = u2.y
+                o[n + 6] = r2.y
+                o[n + 7] = p2.y
+                o[n + 8] = a2.z
+                o[n + 9] = u2.z
+                o[n + 10] = r2.z
+                o[n + 11] = p2.z
+            }
+        }
+    }
+    let g = RIG
+    o[g] = ahead.x
+    o[g + 1] = up.x
+    o[g + 2] = right.x
+    o[g + 3] = at.x
+    o[g + 4] = ahead.y
+    o[g + 5] = up.y
+    o[g + 6] = right.y
+    o[g + 7] = at.y
+    o[g + 8] = ahead.z
+    o[g + 9] = up.z
+    o[g + 10] = right.z
+    o[g + 11] = at.z
+    let much = size * 0.55
+    swivel(mut o, g + 12, v3(0.0 - o[2] * much, below(o[1], 1.2) * much, o[0] * much), v3(o[3], o[4], o[5]), v3(0.0, 0.0, 0.0))
+    chain(mut o, g, g, g + 12)
+    let r: u64 = 0
+    while r < 3 {
+        let c: u64 = 0
+        while c < 3 {
+            o[g + r * 4 + c] *= size
+            c += 1
+        }
+        r += 1
+    }
+    // From here on the gun's place includes the right pistol's own motion.
+    chain(mut o, g, g, FRAME)
+    if die < 0.35 {
+        // Both hands fit the gun they are on: see holds.blood. Through a reload the left one lets go and carries.
+        let who: u64 = if small < 0.95 { 0 } else { 1 }
+        let kr = (who * 12 + gun * 2) * HOLD_LEN
+        let kl = kr + HOLD_LEN
+        let lh: u64 = if gun == 4 { LEFT_HAND } else { 34 }
+        let f = w[W_LOAD]
+        let hug: f32 = if gun == 4 || f <= 0.0 { 1.0 } else { if f < 0.08 { 1.0 - f / 0.08 } else { if f > 0.90 { (f - 0.90) * 10.0 } else { 0.0 } } }
+        hug = below(above(hug, 0.0), 1.0)
+        hug = hug * hug * (3.0 - 2.0 * hug)
+        let rw = through(o, g, through(o, 70, taken(kr)))
+        let rd = spun(o, g, spun(o, 70, taken(kr + 3)))
+        let rn = spun(o, g, spun(o, 70, taken(kr + 6)))
+        let lw = through(o, g, through(o, lh, mix(CARRYING, taken(kl), hug)))
+        let ld = spun(o, g, spun(o, lh, mix(v3(0.80, 0.45, 0.0), taken(kl + 3), hug)))
+        let ln = spun(o, g, spun(o, lh, mix(v3(-0.40, 1.0, 0.0), taken(kl + 6), hug)))
+        if w[W_POST] < 0.5 {
+            let close = below(s[S_FIST] / 0.80, 1.0)
+            for i in 0..10u64 {
+                curl[i] += (HOLDS[kl + 9 + i] - curl[i]) * hug * close
+                curl[10 + i] += (HOLDS[kr + 9 + i] - curl[10 + i]) * close
+            }
+        }
+        let free = y * SHOW[pose + 9]
+        let akimbo = plus(through(m, 0, place(joint, 14)), times(toward(out, front, v3(-0.095, 0.115, 0.020)), small))
+        lw = mix(lw, akimbo, free)
+        ld = mix(ld, toward(out, front, v3(0.45, -0.50, 0.74)), free)
+        ln = mix(ln, toward(out, front, v3(0.88, -0.05, -0.46)), free)
+        if free > 0.0 { for i in 0..10u64 { curl[i] += ((if i < 2 { 0.1 } else { 0.42 + 0.05 * (i / 2).to_f32() }) - curl[i]) * free } }
+        reach(joint, mut m, 11, 36, rw, plus(times(out, 0.75), v3(0.0, -1.0, 0.0)), rd, rn)
+        reach(joint, mut m, 7, 26, lw, mix(plus(times(out, -0.55), v3(0.0, -1.0, 0.0)), toward(out, front, v3(-1.0, 0.1, -0.55)), free), ld, ln)
+    }
+    if w[W_POST] > 0.5 && die < 0.35 {
+        let h = through(m, 36, place(joint, 3))
+        let grips = plus(v3(h.x, 0.0, h.z), plus(times(v3(st, 0.0, ct), 0.36), v3(0.0, 1.16, 0.0)))
+        let level = v3(st, 0.0, ct)
+        reach(joint, mut m, 11, 36, plus(grips, times(right, 0.20)), plus(right, v3(0.0, -0.7, 0.0)), plus(level, v3(0.0, 0.3, 0.0)), v3(0.0, -1.0, 0.0))
+        reach(joint, mut m, 7, 26, plus(grips, times(right, -0.20)), plus(times(right, -1.0), v3(0.0, -0.7, 0.0)), plus(level, v3(0.0, 0.3, 0.0)), v3(0.0, -1.0, 0.0))
+    }
+    build(s, joint, parent, a, curl, mut m, SPINE, parent.len())
+}
+
+// ---- Ink on the body ----
+// `k` holds twelve blots in the rest pose: x, y, z and size (negative for blue), then how big each will grow, then a cursor.
+pub const BLOTS: u64 = 12
+
+/// A shot lands on somebody. `x y z` is where, in metres from between their feet, before turning.
+pub fn stain(mut k: [f32], x: f32, y: f32, z: f32, turn: f32, size: f32, blue: u32, seed: f32) {
+    let ct = std.f32.cos(turn)
+    let st = std.f32.sin(turn)
+    let lx = x * ct - z * st
+    let lz = x * st + z * ct
+    let l = std.f32.sqrt(lx * lx + lz * lz) + 0.0001
+    let ly = below(above(y + 0.16 * std.f32.sin(seed * 7.3), 0.16), 1.60)
+    let out: f32 = if ly > 1.42 { 0.09 } else { 0.13 }
+    let side = 0.09 * std.f32.sin(seed * 12.9)
+    let i = k[60].to_u64() % BLOTS
+    k[i * 4] = lx / l * out + side + (if ly < 0.85 { if lx + side > 0.0 { 0.08 } else { -0.08 } } else { 0.0 })
+    k[i * 4 + 1] = ly
+    k[i * 4 + 2] = lz / l * out
+    k[i * 4 + 3] = if blue > 0 { -0.03 } else { 0.03 }
+    k[48 + i] = below(0.085 + size * 0.055, 0.30)
+    k[60] += 1.0
+}
+
+/// Blots spread fast, sag slowly, and wash off somebody who is healing.
+pub fn soak(mut k: [f32], dt: f32, clean: f32) {
+    let i: u64 = 0
+    while i < BLOTS {
+        let r = std.f32.abs(k[i * 4 + 3])
+        if r > 0.0 {
+            let side: f32 = if k[i * 4 + 3] < 0.0 { -1.0 } else { 1.0 }
+            k[48 + i] = above(k[48 + i] - dt * clean * 0.035, 0.0)
+            let n = r + (k[48 + i] - r) * below(dt * 9.0, 1.0)
+            k[i * 4 + 3] = if n < 0.012 { 0.0 } else { n * side }
+            k[i * 4 + 1] = above(k[i * 4 + 1] - dt * 0.022, 0.12)
+        }
+        i += 1
+    }
+}
+
+test "a blot lands on the side that was hit, grows, and washes off" {
+    let k: [f32; 64] = [0.0; 64]
+    stain(mut k, 0.0, 1.2, 1.0, 0.0, 1.0, 1, 0.0)
+    assert k[2] > 0.1
+    assert k[3] < 0.0
+    for i in 0..30u64 { soak(mut k, 0.0167, 0.0) }
+    assert k[3] < -0.12
+    for i in 0..900u64 { soak(mut k, 0.0167, 1.0) }
+    assert k[3] == 0.0
+}
