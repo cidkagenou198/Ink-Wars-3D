@@ -146,6 +146,7 @@ r('<script id="fs" type="x-shader">','<script id="folk0" type="application/octet
 r("wins. Played with mouse","wins. Pick Volt or Ash, six guns with their own reloads. Played with mouse") if "wins. Played with mouse" in s else None
 exec(open('gen/weave_arena.py').read())
 exec(open('gen/weave_stadium.py').read())
+exec(open('gen/weave_light.py').read())
 for bad in ("tone(","hiss("):
     assert bad not in s,(bad,s[s.index(bad)-80:s.index(bad)+80])
 open('web/index.src.html','w').write(s)
