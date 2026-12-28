@@ -186,8 +186,9 @@ pub fn settle(sa: [f32], sb: [f32], mut a: [f32], mut b: [f32], m: [f32], nx: u6
                     b[i] = top * (1.0 - g)
                 }
             } else {
-                a[i] = 0.0
-                b[i] = 0.0
+                // Crate tops live in the closed cells: their paint stays where it lands.
+                a[i] = sa[i]
+                b[i] = sb[i]
             }
             x += 1
         }

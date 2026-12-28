@@ -1,0 +1,215 @@
+/// Surfaces and sky, computed once when the page opens, so nothing has to be downloaded.
+namespace ink
+
+@overflow(wrap)
+@inline
+priv fn grain(x: u32, y: u32, seed: u32) -> f32 {
+    let h = x * 374761393 + y * 668265263 + seed * 2246822519
+    h = (h ^ (h >> 13)) * 1274126177
+    h = (h ^ (h >> 16)) * 2246822519
+    ((h ^ (h >> 15)) >> 8).to_f32() / 16777216.0
+}
+
+/// Smooth noise that repeats every `px` by `py` cells.
+priv fn smooth(x: f32, y: f32, px: u32, py: u32, seed: u32) -> f32 {
+    let fx = std.f32.floor(x)
+    let fy = std.f32.floor(y)
+    let ix = ((fx.to_i32() % px.to_i32() + px.to_i32()) % px.to_i32()).to_u32()
+    let iy = ((fy.to_i32() % py.to_i32() + py.to_i32()) % py.to_i32()).to_u32()
+    let jx = (ix + 1) % px
+    let jy = (iy + 1) % py
+    let s = x - fx
+    let t = y - fy
+    let a = s * s * (3.0 - 2.0 * s)
+    let b = t * t * (3.0 - 2.0 * t)
+    let top = grain(ix, iy, seed) * (1.0 - a) + grain(jx, iy, seed) * a
+    let low = grain(ix, jy, seed) * (1.0 - a) + grain(jx, jy, seed) * a
+    top * (1.0 - b) + low * b
+}
+
+priv fn layers(x: f32, y: f32, px: u32, py: u32, n: u64, seed: u32) -> f32 {
+    let sum: f32 = 0.0
+    let amp: f32 = 0.5
+    let k: f32 = 1.0
+    let qx = px
+    let qy = py
+    let i: u64 = 0
+    while i < n {
+        sum += smooth(x * k, y * k, qx, qy, seed + i.to_u32()) * amp
+        amp *= 0.5
+        k *= 2.0
+        qx *= 2
+        qy *= 2
+        i += 1
+    }
+    sum
+}
+
+priv fn ramp(x: f32, a: f32, b: f32) -> f32 {
+    let t = (x - a) / (b - a)
+    let c: f32 = if t < 0.0 { 0.0 } else { if t > 1.0 { 1.0 } else { t } }
+    c * c * (3.0 - 2.0 * c)
+}
+
+/// One surface: `high` is its relief, `tone` its shade, `rough` its polish. Kind 0 floor
+/// concrete, 1 cast wall concrete, 2 painted steel, 3 woven cloth.
+priv fn surface(kind: u32, x: f32, y: f32) -> (f32, f32, f32) {
+    let broad = layers(x * 4.0, y * 4.0, 4, 4, 5, 11)
+    let fine = layers(x * 64.0, y * 64.0, 64, 64, 3, 23)
+    if kind == 0 {
+        let vein = std.f32.abs(layers(x * 5.0 + broad * 0.6, y * 5.0, 5, 5, 5, 41) - 0.48)
+        let crack = 1.0 - ramp(vein, 0.0, 0.006)
+        let gate = ramp(layers(x * 3.0, y * 3.0, 3, 3, 3, 5), 0.46, 0.56)
+        let split = crack * gate
+        let pit = ramp(smooth(x * 90.0, y * 90.0, 90, 90, 71), 0.86, 0.96)
+        let stone = ramp(smooth(x * 170.0, y * 170.0, 170, 170, 3), 0.55, 0.9)
+        let worn = ramp(layers(x * 2.0, y * 2.0, 2, 2, 4, 91), 0.42, 0.62)
+        return (fine * 0.35 - split * 1.6 - pit * 0.7 + stone * 0.12,
+            0.50 + (broad - 0.48) * 1.1 + (fine - 0.44) * 0.34 - split * 0.30 - pit * 0.12 + stone * 0.07 - worn * 0.10,
+            0.86 - worn * 0.34)
+    }
+    if kind == 1 {
+        let streak = layers(x * 40.0, y * 2.0, 40, 2, 4, 61)
+        let run = ramp(layers(x * 14.0, y * 1.0, 14, 1, 3, 17), 0.44, 0.62)
+        let board = std.f32.abs(y * 8.0 - std.f32.floor(y * 8.0) - 0.5) * 2.0
+        let seam = ramp(board, 0.955, 0.99)
+        let hole = ramp(smooth(x * 48.0, y * 48.0, 48, 48, 31), 0.84, 0.93)
+        let shade = grain(0, (y * 8.0).to_u32(), 9) * 0.09
+        return (fine * 0.30 - seam * 0.8 - hole * 1.0,
+            0.52 + shade + (broad - 0.48) * 0.8 + (fine - 0.44) * 0.22 - run * 0.17 * streak - seam * 0.10 - hole * 0.16,
+            0.88)
+    }
+    if kind == 2 {
+        let rust = ramp(layers(x * 6.0, y * 6.0, 6, 6, 6, 77), 0.57, 0.63)
+        let line = ramp(smooth(x * 200.0, y * 6.0, 200, 6, 13), 0.90, 0.98) * 0.5
+        return (fine * 0.10 - rust * 0.25 + rust * fine * 0.9 - line * 0.12,
+            0.50 + (broad - 0.48) * 0.5 - line * 0.10 + (fine - 0.44) * 0.10,
+            0.42 + rust * 0.55 + broad * 0.12)
+    }
+    let weave = std.f32.sin(x * 804.2477) * 0.5 + std.f32.sin(y * 804.2477) * 0.5
+    let fold = layers(x * 6.0, y * 10.0, 6, 10, 3, 29)
+    (weave * 0.20 + fold * 3.0, 0.5 + (fold - 0.44) * 0.5 + weave * 0.04, 0.85)
+}
+
+/// Fills one `size` by `size` picture: slope x, slope y, shade, roughness.
+pub fn bake_surface(mut out: [u8], size: u32, kind: u32) {
+    let n = size.to_u64()
+    let one = 1.0 / size.to_f32()
+    let high = Vec.filled<f32>(n * n, 0.0)
+    let y: u64 = 0
+    while y < n {
+        let x: u64 = 0
+        while x < n {
+            let (h, tone, rough) = surface(kind, x.to_f32() * one, y.to_f32() * one)
+            let i = y * n + x
+            high[i] = h
+            out[i * 4 + 2] = (tone * 255.0).to_u8()
+            out[i * 4 + 3] = (rough * 255.0).to_u8()
+            x += 1
+        }
+        y += 1
+    }
+    y = 0
+    while y < n {
+        let x: u64 = 0
+        while x < n {
+            let i = y * n + x
+            let dx = high[y * n + (x + 1) % n] - high[y * n + (x + n - 1) % n]
+            let dy = high[(y + 1) % n * n + x] - high[(y + n - 1) % n * n + x]
+            out[i * 4] = (127.5 - dx * 110.0).to_u8()
+            out[i * 4 + 1] = (127.5 - dy * 110.0).to_u8()
+            x += 1
+        }
+        y += 1
+    }
+}
+
+priv fn cloud(x: f32, y: f32, n: u64) -> f32 {
+    let bend = smooth(x * 0.7, y * 0.7, 4096, 4096, 7)
+    ramp(layers(x + bend * 0.9, y + bend * 0.5, 4096, 4096, n, 101), 0.47, 0.70)
+}
+
+/// The sky all round: across is the bearing, up is the square root of the height above the
+/// horizon. Stored as the square root of light / 4, so bright cloud keeps its detail.
+pub fn bake_sky(mut out: [u8], wide: u32, tall: u32, lx: f32, ly: f32, lz: f32) {
+    let w = wide.to_u64()
+    let h = tall.to_u64()
+    let j: u64 = 0
+    while j < h {
+        let v = (j.to_f32() + 0.5) / tall.to_f32()
+        let el = v * v * 1.5707963
+        let dy = std.f32.sin(el)
+        let flat = std.f32.cos(el)
+        let i: u64 = 0
+        while i < w {
+            let across = (i.to_f32() + 0.5) / wide.to_f32()
+            let az = across * 6.2831853
+            let dx = std.f32.sin(az) * flat
+            let dz = std.f32.cos(az) * flat
+            let toward = std.num.max(dx * lx + dy * ly + dz * lz, 0.0)
+            let glow = toward * toward * toward * toward
+            let near = std.f32.exp(0.0 - dy * 7.0)
+            let r = 0.095 + near * (0.72 + glow * 0.42) + glow * glow * 0.22
+            let g = 0.215 + near * (0.63 + glow * 0.20) + glow * glow * 0.17
+            let b = 0.50 + near * (0.36 - glow * 0.10) + glow * glow * 0.09
+            if dy > 0.015 {
+                // A flat deck of cumulus: each point darkens by the cloud between it and the sun.
+                let k = 2.1 / (dy + 0.10)
+                let x = dx * k + 300.0
+                let y = dz * k + 300.0
+                let c = cloud(x, y, 6)
+                if c > 0.003 {
+                    let a = cloud(x + lx * 0.10, y + lz * 0.10, 4) + cloud(x + lx * 0.26, y + lz * 0.26, 4) * 0.8
+                    let lit = std.f32.exp(0.0 - a * 1.05 - c * 0.35)
+                    let rim = glow * glow * glow * (1.0 - c) * 2.2
+                    let cover = c * ramp(dy, 0.015, 0.14) * 0.96
+                    let cr = 0.40 + lit * 1.35 + rim
+                    let cg = 0.44 + lit * 1.16 + rim * 0.85
+                    let cb = 0.53 + lit * 0.92 + rim * 0.66
+                    r = r * (1.0 - cover) + cr * cover
+                    g = g * (1.0 - cover) + cg * cover
+                    b = b * (1.0 - cover) + cb * cover
+                }
+            }
+            // Two ranges of hills, then a town, each paler with distance.
+            let far = 0.045 + layers(across * 9.0, 0.5, 9, 64, 6, 55) * 0.085
+            let mid = 0.018 + layers(across * 17.0, 3.5, 17, 64, 6, 66) * 0.060
+            if dy < far {
+                let f: f32 = 0.70
+                r = r * f + 0.17 * (1.0 - f)
+                g = g * f + 0.22 * (1.0 - f)
+                b = b * f + 0.30 * (1.0 - f)
+            }
+            let slot = across * 150.0
+            let id = std.f32.floor(slot)
+            let part = slot - id
+            let tall0 = grain(id.to_u32(), 1, 5)
+            let block = 0.022 + tall0 * tall0 * tall0 * 0.125 + (if part > 0.35 && part < 0.6 { 0.004 } else { 0.0 })
+            if dy < block && part > 0.06 && part < 0.94 && grain(id.to_u32(), 2, 5) > 0.35 {
+                let f: f32 = 0.50 + grain(id.to_u32(), 3, 5) * 0.18
+                let face: f32 = if part < 0.45 { 0.34 } else { 0.20 }
+                let row = std.f32.floor(dy * 420.0)
+                let col = std.f32.floor(part * 9.0)
+                let pane: f32 = if row.to_i32() % 2 == 0 && col.to_i32() % 2 == 1 { 0.60 } else { 1.0 }
+                r = r * f + face * pane * 1.02 * (1.0 - f)
+                g = g * f + face * pane * 0.97 * (1.0 - f)
+                b = b * f + face * pane * 0.95 * (1.0 - f)
+            }
+            if dy < mid {
+                let f: f32 = 0.34
+                let leaf = 0.7 + smooth(across * 900.0, dy * 700.0, 900, 4096, 8) * 0.6
+                r = r * f + 0.085 * leaf * (1.0 - f)
+                g = g * f + 0.105 * leaf * (1.0 - f)
+                b = b * f + 0.070 * leaf * (1.0 - f)
+            }
+            let o = (j * w + i) * 4
+            let dust = grain(i.to_u32(), j.to_u32(), 1)
+            out[o] = (std.f32.sqrt(r * 0.25) * 255.0 + dust).to_u8()
+            out[o + 1] = (std.f32.sqrt(g * 0.25) * 255.0 + dust).to_u8()
+            out[o + 2] = (std.f32.sqrt(b * 0.25) * 255.0 + dust).to_u8()
+            out[o + 3] = 255
+            i += 1
+        }
+        j += 1
+    }
+}

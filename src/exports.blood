@@ -2,19 +2,36 @@
 namespace ink
 
 @export("ink_new")
-pub fn ink_new(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32],
-    mut m: [f32], nx: u32, ny: u32, seconds: f32, seed: u32) {
-    new_match(mut g, mut s, mut u, mut v, mut p, mut a, mut b, mut m, nx, ny, seconds, seed)
+pub fn ink_new(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32], mut m: [f32], mut q: [f32], mut wa: [f32], mut wb: [f32], nx: u32, ny: u32, seconds: f32, seed: u32, seat: u32) {
+    new_match(mut g, mut s, mut u, mut v, mut p, mut a, mut b, mut m, mut q, mut wa, mut wb, nx, ny, seconds, seed, seat)
 }
 
 @export("ink_step")
-pub fn ink_step(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32],
-    mut t: [f32], mut w: [f32], m: [f32], nx: u32, ny: u32) {
-    step_match(mut g, mut s, inp, mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, nx, ny)
+pub fn ink_step(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32], mut t: [f32], mut w: [f32], m: [f32], q: [f32], mut wa: [f32], mut wb: [f32], nx: u32, ny: u32) {
+    step_match(mut g, mut s, inp, mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, q, mut wa, mut wb, nx, ny)
+}
+
+@export("ink_pop")
+pub fn ink_pop(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u32, ny: u32, who: u32, by: u32) {
+    remote_pop(mut g, mut s, mut u, mut v, mut a, mut b, q, nx, ny, who, by)
+}
+
+@export("ink_shot")
+pub fn ink_shot(mut g: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u32, ny: u32,
+    x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, r: f32, who: u32) {
+    remote_shot(mut g, mut u, mut v, mut a, mut b, q, nx, ny, x, y, z, vx, vy, vz, r, who)
 }
 
 @export("ink_pack")
-pub fn ink_pack(a: [f32], b: [f32], u: [f32], v: [f32], mut out: [f32]) { pack(a, b, u, v, mut out) }
+pub fn ink_pack(a: [f32], b: [f32], u: [f32], v: [f32], mut out: [f32], wa: [f32], wb: [f32], mut wo: [f32]) {
+    pack(a, b, u, v, mut out, wa, wb, mut wo)
+}
+
+@export("ink_surface")
+pub fn ink_surface(mut out: [u8], size: u32, kind: u32) { bake_surface(mut out, size, kind) }
+
+@export("ink_sky")
+pub fn ink_sky(mut out: [u8], wide: u32, tall: u32, lx: f32, ly: f32, lz: f32) { bake_sky(mut out, wide, tall, lx, ly, lz) }
 
 /// Reaches every export so the linker keeps them; the browser never calls it.
 @export("ink_root")
@@ -31,9 +48,19 @@ pub fn root(flag: u32) -> u32 {
         let t: [f32; 1] = [0.0]
         let w: [f32; 1] = [0.0]
         let m: [f32; 1] = [0.0]
-        ink_new(mut g, mut s, mut u, mut v, mut p, mut a, mut b, mut m, 1, 1, 0.0, 1)
-        ink_step(mut g, mut s, inp, mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, 1, 1)
-        ink_pack(a, b, u, v, mut g)
+        let q: [f32; 1] = [0.0]
+        let wa: [f32; 1] = [0.0]
+        let wb: [f32; 1] = [0.0]
+        let out: [f32; 1] = [0.0]
+        let wo: [f32; 1] = [0.0]
+        ink_new(mut g, mut s, mut u, mut v, mut p, mut a, mut b, mut m, mut q, mut wa, mut wb, 1, 1, 0.0, 1, 0)
+        ink_step(mut g, mut s, inp, mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, q, mut wa, mut wb, 1, 1)
+        ink_pop(mut g, mut s, mut u, mut v, mut a, mut b, q, 1, 1, 9, 9)
+        ink_shot(mut g, mut u, mut v, mut a, mut b, q, 1, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9)
+        ink_pack(a, b, u, v, mut out, wa, wb, mut wo)
+        let px: [u8; 4] = [0, 0, 0, 0]
+        ink_surface(mut px, 1, 0)
+        ink_sky(mut px, 1, 1, 0.0, 1.0, 0.0)
     }
     1
 }

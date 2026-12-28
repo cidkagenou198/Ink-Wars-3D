@@ -1,0 +1,1105 @@
+/// Ink battle 3D: a two against two shooter on a live ink floor.
+///
+/// The host owns every buffer. `g` holds the match:
+///   g[0] seconds left, g[1] and g[2] share of the ground, g[3] steps
+///   players at 16 + 32k (0 and 1 orange, 2 and 3 blue; 0 is the person)
+///   shots at 144 + 8i (x y z vx vy vz radius side), crates at 672 + 5i, balls at 712 + 3i
+/// `s` holds the random state, then event counters the host turns into sound and messages.
+/// `inp` holds move x, move z, yaw, pitch, fire, jump, burst, control for each player.
+/// Control 0 is the person here, 1 to 3 a computer player, 9 a player simulated on another machine:
+/// the host writes that one's place and aim into `g`, adds its shots with `remote_shot`, and its own
+/// machine decides when it is hit.
+/// Fire 2 means reload.
+/// g[4] is 1 when this side starts at the far end, g[5] when it starts on the right, g[6] counts
+/// the shots fired here; the last 64 of them stand at 736 + 8i, to be sent to other machines.
+/// `q` says what is under each floor cell: 0 floor, 1 to 8 a crate top, 99 the outer wall.
+/// `wa` and `wb` are the wall paint, unrolled: outer walls in rows 0-23, crate sides in rows 24-47.
+namespace ink
+
+pub const PEOPLE: u64 = 4
+pub const PL: u64 = 16
+pub const PS: u64 = 32
+pub const SH: u64 = 144
+pub const SHOTS: u64 = 64
+pub const CR: u64 = 672
+pub const CRATES: u64 = 8
+pub const BL: u64 = 712
+pub const BALLS: u64 = 3
+pub const AW: u64 = 704
+pub const ROWS: u64 = 24
+pub const WALL: f32 = 24.0
+
+pub const X: u64 = 0
+pub const Z: u64 = 1
+pub const VX: u64 = 2
+pub const VZ: u64 = 3
+pub const YAW: u64 = 4
+pub const PITCH: u64 = 5
+pub const INK: u64 = 6
+pub const HP: u64 = 7
+pub const GONE: u64 = 8
+pub const SAFE: u64 = 9
+pub const CD: u64 = 10
+pub const DRY: u64 = 11
+pub const POPS: u64 = 12
+pub const TX: u64 = 13
+pub const TZ: u64 = 14
+pub const THINK: u64 = 15
+pub const ON: u64 = 16
+pub const FLASH: u64 = 17
+pub const METER: u64 = 18
+pub const UP: u64 = 19
+pub const VUP: u64 = 20
+pub const BURST: u64 = 21
+pub const STUCK: u64 = 22
+pub const FOE: u64 = 23
+pub const STRAFE: u64 = 24
+pub const ERRY: u64 = 25
+pub const ERRP: u64 = 26
+pub const CTRL: u64 = 27
+pub const GUN: u64 = 28
+pub const DEATHS: u64 = 29
+pub const KILLER: u64 = 30
+/// Steps of reloading left. The tank is full again at the end.
+pub const LOAD: u64 = 31
+pub const LOG: u64 = 736
+pub const AWAY: f32 = 9.0
+
+pub const GIRTH: f32 = 4.2
+pub const FALL: f32 = 0.05
+pub const DROP: f32 = 0.035
+/// Burst mode lasts eight seconds.
+pub const BURST_STEPS: f32 = 480.0
+
+/// Crates as x0, z0, x1, z1, height. The map looks the same from both ends.
+/// Guns by row: steps between shots, ink used, shots at once, spread, speed, size, size range, lift, reload steps.
+/// Riot's three: Amp-Fire, Street Riot, Bass Cannon. Volt's three: Cyber-Pulse, Dual Sync, Synth-Wave.
+const GUNS: [f32; 54] = [
+    5.0, 0.0215, 1.0, 0.045, 2.6, 0.76, 0.28, 0.03, 138.0,
+    26.0, 0.125, 9.0, 0.27, 2.7, 1.10, 0.10, 0.05, 150.0,
+    62.0, 0.240, 1.0, 0.01, 1.95, 4.10, 0.2, 0.26, 174.0,
+    3.0, 0.0270, 1.0, 0.012, 4.2, 0.60, 0.08, 0.02, 120.0,
+    7.0, 0.0330, 1.0, 0.030, 2.9, 1.50, 0.0, 0.05, 126.0,
+    42.0, 0.105, 1.0, 0.003, 5.6, 1.95, 0.0, 0.02, 180.0,
+]
+pub const AMP: u64 = 0
+pub const RIOT: u64 = 1
+pub const BASS: u64 = 2
+pub const PULSE: u64 = 3
+pub const DUAL: u64 = 4
+pub const SYNTH: u64 = 5
+
+/// How a shot travels, by gun: pull of gravity, speed kept each step, damage out of 7, splash per size.
+const FLIGHT: [f32; 24] = [
+    1.0, 0.994, 1.0, 3.6,
+    1.5, 0.968, 1.0, 3.3,
+    1.0, 0.998, 7.0, 4.2,
+    0.22, 1.0, 1.5, 5.8,
+    0.95, 0.997, 1.5, 3.1,
+    0.12, 1.0, 4.0, 3.3,
+]
+/// Where shots landed, for the ear: a counter, then sixteen rows of x, y, z and what it was
+/// (the gun, plus 10 for a hit on somebody, plus 100 for a blue shot).
+pub const HITS: u64 = 1248
+/// How far through its three quick pulses each player is.
+pub const VOLLEY: u64 = 1313
+
+priv fn gun_of(g: [f32], o: u64) -> u64 { clamp(g[o + GUN], 0.0, 5.0).to_u64() }
+priv fn spec(g: [f32], o: u64, i: u64) -> f32 { GUNS[gun_of(g, o) * 9 + i] }
+
+/// A shot's size tells which gun it came from.
+pub fn maker(r: f32) -> u64 {
+    if r < 0.72 { PULSE } else { if r < 1.08 { AMP } else { if r < 1.24 { RIOT } else { if r < 1.75 { DUAL } else { if r < 2.4 { SYNTH } else { BASS } } } } }
+}
+priv fn damage(r: f32) -> f32 { FLIGHT[maker(r) * 4 + 2] }
+
+/// Notes a landing, so that the host can sound it from the right place.
+priv fn heard(mut g: [f32], x: f32, y: f32, z: f32, r: f32, more: f32) {
+    let o = HITS + 1 + g[HITS].to_u64() % 16 * 4
+    g[o] = x
+    g[o + 1] = y
+    g[o + 2] = z
+    g[o + 3] = maker(r).to_f32() + more
+    g[HITS] += 1.0
+}
+
+/// Dual Sync's shots leave what they hit, a little smaller, twice at most. `axis` is 0 x, 1 y, 2 z.
+priv fn bounce(mut g: [f32], o: u64, r: f32, axis: u64) {
+    if maker(r) == DUAL && r - 0.12 > 1.24 {
+        g[o + 6] = r - 0.12
+        g[o + 3 + axis] *= -0.86
+    }
+}
+
+/// The cannon's blob bursts where it lands and throws a crown of smaller blobs up and out.
+priv fn burst_open(mut g: [f32], mut s: [u32], x: f32, y: f32, z: f32, vx: f32, vz: f32, who: f32) {
+    let turn = rnd(mut s)
+    for j in 0..9u64 {
+        let a = (j.to_f32() + turn) * 0.698
+        let k = 0.55 + rnd(mut s) * 0.5
+        shoot(mut g, x, y + 1.0, z, std.f32.cos(a) * k + vx * 0.15, 0.75 + rnd(mut s) * 0.45, std.f32.sin(a) * k + vz * 0.15, 0.80 + rnd(mut s) * 0.24, who)
+    }
+}
+
+const MAP: [f32; 40] = [
+    20.0, 60.0, 44.0, 68.0, 12.0,
+    100.0, 140.0, 124.0, 148.0, 12.0,
+    92.0, 52.0, 104.0, 76.0, 9.0,
+    40.0, 132.0, 52.0, 156.0, 9.0,
+    62.0, 30.0, 82.0, 38.0, 16.0,
+    62.0, 170.0, 82.0, 178.0, 16.0,
+    10.0, 96.0, 26.0, 112.0, 8.0,
+    118.0, 96.0, 134.0, 112.0, 8.0,
+]
+const ROUND: [f32; 9] = [72.0, 104.0, 12.0, 48.0, 86.0, 7.0, 96.0, 122.0, 7.0]
+
+@overflow(wrap)
+priv fn rnd(mut s: [u32]) -> f32 {
+    let x = s[0]
+    x ^= x << 13
+    x ^= x >> 17
+    x ^= x << 5
+    s[0] = x
+    (x >> 8).to_f32() / 16777216.0
+}
+
+@overflow(wrap)
+priv fn count(mut s: [u32], i: u64) { s[i] += 1 }
+
+priv fn clamp(x: f32, lo: f32, hi: f32) -> f32 { if x < lo { lo } else { if x > hi { hi } else { x } } }
+
+priv fn team(k: u64) -> u64 { k / 2 }
+
+/// Turns an angle difference into the short way round.
+priv fn wrap(a: f32) -> f32 {
+    let x = a
+    while x > 3.14159265 { x -= 6.2831853 }
+    while x < -3.14159265 { x += 6.2831853 }
+    x
+}
+
+/// Paints ground cells of one kind: lays `side`'s ink, wipes the rival's and shoves the flow.
+priv fn splat(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u64, ny: u64,
+    x: f32, z: f32, r: f32, vx: f32, vz: f32, side: f32, amount: f32, push: f32, kind: f32) {
+    let x0 = clamp(x - r, 1.0, nx.to_f32() - 2.0).to_u64()
+    let x1 = clamp(x + r + 1.0, 1.0, nx.to_f32() - 2.0).to_u64()
+    let y1 = clamp(z + r + 1.0, 1.0, ny.to_f32() - 2.0).to_u64()
+    let y = clamp(z - r, 1.0, ny.to_f32() - 2.0).to_u64()
+    while y <= y1 {
+        let i0 = x0
+        while i0 <= x1 {
+            let i = y * nx + i0
+            let dx = i0.to_f32() - x
+            let dz = y.to_f32() - z
+            let d = (dx * dx + dz * dz) / (r * r)
+            if d < 1.0 && q[i] == kind {
+                let w = 1.0 - d * d
+                if kind == 0.0 {
+                    u[i] += (vx + dx / r * push) * w
+                    v[i] += (vz + dz / r * push) * w
+                }
+                if amount > 0.0 {
+                    let top: f32 = if kind == 0.0 { 9.0 } else { 1.0 }
+                    if side < 0.5 {
+                        a[i] = std.num.min(a[i] + amount * w, top)
+                        b[i] *= 1.0 - 0.85 * w
+                    } else {
+                        b[i] = std.num.min(b[i] + amount * w, top)
+                        a[i] *= 1.0 - 0.85 * w
+                    }
+                }
+            }
+            i0 += 1
+        }
+        y += 1
+    }
+}
+
+/// Paints one stretch of wall: `at` is the first column, `len` its width, `row` 0 or 24.
+priv fn smear(mut wa: [f32], mut wb: [f32], at: u64, len: u64, row: u64, tall: f32, s: f32, y: f32, r: f32, side: f32) {
+    let x = clamp(s - r, 0.0, len.to_f32() - 1.0).to_u64()
+    let x1 = clamp(s + r + 1.0, 0.0, len.to_f32() - 1.0).to_u64()
+    let y0 = clamp(y - r, 0.0, tall - 1.0).to_u64()
+    let y1 = clamp(y + r + 1.0, 0.0, tall - 1.0).to_u64()
+    while x <= x1 {
+        let j = y0
+        while j <= y1 {
+            let dx = x.to_f32() - s
+            let dy = j.to_f32() - y
+            let d = (dx * dx + dy * dy) / (r * r)
+            if d < 1.0 {
+                let w = 1.0 - d * d
+                let i = (row + j) * AW + at + x
+                if side < 0.5 {
+                    wa[i] = std.num.min(wa[i] + w, 1.5)
+                    wb[i] *= 1.0 - 0.9 * w
+                } else {
+                    wb[i] = std.num.min(wb[i] + w, 1.5)
+                    wa[i] *= 1.0 - 0.9 * w
+                }
+            }
+            j += 1
+        }
+        x += 1
+    }
+}
+
+/// Wet paint runs down the walls, faster in some columns, so it forms drips.
+@overflow(wrap)
+priv fn drip(mut wa: [f32], mut wb: [f32]) {
+    let x: u64 = 0
+    while x < AW {
+        let speed: f32 = 0.05 + ((x * 2654435761) >> 7 & 255).to_f32() * 0.0016
+        let row: u64 = 0
+        while row < 48 {
+            let j: u64 = 1
+            while j < ROWS {
+                let i = (row + j) * AW + x
+                let h = wa[i] + wb[i]
+                if h > 0.62 {
+                    let f = (h - 0.62) * speed / h
+                    let below = i - AW
+                    let da = wa[i] * f
+                    let db = wb[i] * f
+                    wa[i] -= da
+                    wb[i] -= db
+                    if da > db { wb[below] *= 0.93 } else { wa[below] *= 0.93 }
+                    wa[below] += da
+                    wb[below] += db
+                }
+                j += 1
+            }
+            row += ROWS
+        }
+        x += 1
+    }
+}
+
+/// Notes a shot fired here, so that the host can tell the other machines.
+priv fn note(mut g: [f32], x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, r: f32, who: f32) {
+    let o = LOG + g[6].to_u64() % 64 * 8
+    g[o] = x
+    g[o + 1] = y
+    g[o + 2] = z
+    g[o + 3] = vx
+    g[o + 4] = vy
+    g[o + 5] = vz
+    g[o + 6] = r
+    g[o + 7] = who
+    g[6] += 1.0
+}
+
+priv fn shoot(mut g: [f32], x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, r: f32, who: f32) {
+    let i: u64 = 0
+    while i < SHOTS {
+        let o = SH + i * 8
+        if g[o + 6] <= 0.0 {
+            g[o] = x
+            g[o + 1] = y
+            g[o + 2] = z
+            g[o + 3] = vx
+            g[o + 4] = vy
+            g[o + 5] = vz
+            g[o + 6] = r
+            g[o + 7] = who
+            return
+        }
+        i += 1
+    }
+}
+
+priv fn spawn(mut g: [f32], k: u64, nx: u64, ny: u64) {
+    let o = PL + k * PS
+    g[o + X] = nx.to_f32() * (if (k % 2 == 0) == (g[5] < 0.5) { 0.36 } else { 0.64 })
+    let near = (team(k) == 0) == (g[4] < 0.5)
+    g[o + Z] = if near { ny.to_f32() - 14.0 } else { 14.0 }
+    g[o + YAW] = if near { 0.0 } else { 3.14159 }
+    g[o + PITCH] = 0.0
+    g[o + VX] = 0.0
+    g[o + VZ] = 0.0
+    g[o + INK] = 1.0
+    g[o + HP] = 7.0
+    g[o + GONE] = 0.0
+    g[o + SAFE] = 100.0
+    g[o + DRY] = 0.0
+    g[o + THINK] = 0.0
+    g[o + FLASH] = 0.0
+    g[o + UP] = 0.0
+    g[o + VUP] = 0.0
+    g[o + BURST] = 0.0
+    g[o + LOAD] = 0.0
+    g[o + STUCK] = 0.0
+    g[o + FOE] = -1.0
+    g[o + STRAFE] = 1.0
+}
+
+/// First atlas column of a crate's sides. They follow each other: x0, x1, z0, z1.
+priv fn column(g: [f32], n: u64) -> u64 {
+    let at: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let c = CR + i * 5
+        at += ((g[c + 2] - g[c] + g[c + 3] - g[c + 1]) * 2.0).to_u64()
+        i += 1
+    }
+    at
+}
+
+/// The crate holding a point, or CRATES when the point is free.
+priv fn inside(g: [f32], x: f32, y: f32, z: f32) -> u64 {
+    let i: u64 = 0
+    while i < CRATES {
+        let c = CR + i * 5
+        if x > g[c] && x < g[c + 2] && z > g[c + 1] && z < g[c + 3] && y < g[c + 4] { return i }
+        i += 1
+    }
+    CRATES
+}
+
+/// Whether nothing solid stands between two points.
+priv fn clear(g: [f32], x: f32, y: f32, z: f32, tx: f32, ty: f32, tz: f32) -> bool {
+    let n: u64 = 24
+    let i: u64 = 1
+    while i < n {
+        let f = i.to_f32() / n.to_f32()
+        if inside(g, x + (tx - x) * f, y + (ty - y) * f, z + (tz - z) * f) < CRATES { return false }
+        i += 1
+    }
+    true
+}
+
+pub fn new_match(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32],
+    mut m: [f32], mut q: [f32], mut wa: [f32], mut wb: [f32], nx32: u32, ny32: u32, seconds: f32, seed: u32, seat: u32) {
+    let nx = nx32.to_u64()
+    let ny = ny32.to_u64()
+    let i: u64 = 0
+    while i < g.len() {
+        g[i] = 0.0
+        i += 1
+    }
+    i = 0
+    while i < s.len() {
+        s[i] = 0
+        i += 1
+    }
+    i = 0
+    while i < wa.len() {
+        wa[i] = 0.0
+        wb[i] = 0.0
+        i += 1
+    }
+    s[0] = seed | 1
+    g[0] = seconds
+    g[4] = (seat / 2 % 2).to_f32()
+    g[5] = (seat % 2).to_f32()
+    i = 0
+    while i < 40 {
+        g[CR + i] = MAP[i]
+        i += 1
+    }
+    i = 0
+    while i < 9 {
+        g[BL + i] = ROUND[i]
+        i += 1
+    }
+    let y: u64 = 0
+    while y < ny {
+        let x: u64 = 0
+        while x < nx {
+            let c = y * nx + x
+            u[c] = 0.0
+            v[c] = 0.0
+            p[c] = 0.0
+            a[c] = 0.0
+            b[c] = 0.0
+            m[c] = 1.0
+            q[c] = 0.0
+            let k = inside(g, x.to_f32() + 0.5, 0.0, y.to_f32() + 0.5)
+            if k < CRATES {
+                m[c] = 0.0
+                q[c] = k.to_f32() + 1.0
+            }
+            k = 0
+            while k < BALLS {
+                let dx = x.to_f32() - g[BL + k * 3]
+                let dz = y.to_f32() - g[BL + k * 3 + 1]
+                let r = g[BL + k * 3 + 2] - 0.8
+                if dx * dx + dz * dz < r * r {
+                    m[c] = 0.0
+                    q[c] = 99.0
+                }
+                k += 1
+            }
+            if x == 0 || y == 0 || x == nx - 1 || y == ny - 1 {
+                m[c] = 0.0
+                q[c] = 99.0
+            }
+            x += 1
+        }
+        y += 1
+    }
+    let k: u64 = 0
+    while k < PEOPLE {
+        spawn(mut g, k, nx, ny)
+        let o = PL + k * PS
+        splat(mut u, mut v, mut a, mut b, q, nx, ny, g[o + X], g[o + Z], 11.0, 0.0, 0.0, team(k).to_f32(), 0.9, 0.05, 0.0)
+        k += 1
+    }
+}
+
+/// How much a side wants to paint around a cell: rival ink first, then bare floor.
+priv fn want(a: [f32], b: [f32], q: [f32], nx: u64, ny: u64, x: f32, z: f32, side: u64) -> f32 {
+    let score: f32 = 0.0
+    let j: u64 = 0
+    while j < 9 {
+        let px = clamp(x + ((j % 3).to_f32() - 1.0) * 9.0, 1.0, nx.to_f32() - 2.0).to_u64()
+        let pz = clamp(z + ((j / 3).to_f32() - 1.0) * 9.0, 1.0, ny.to_f32() - 2.0).to_u64()
+        let i = pz * nx + px
+        let own = if side == 0 { a[i] } else { b[i] }
+        let foe = if side == 0 { b[i] } else { a[i] }
+        if q[i] == 0.0 {
+            if foe > 0.4 && foe > own { score += 1.4 } else { if own < 0.4 { score += 1.0 } }
+        }
+        j += 1
+    }
+    score
+}
+
+struct Pad {
+    mx: f32
+    mz: f32
+    fire: bool
+    jump: bool
+    burst: bool
+    load: bool
+}
+
+/// A computer player: picks ground to paint, fights rivals it can see, aims by turning.
+priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], q: [f32], nx: u64, ny: u64, k: u64, level: f32) -> Pad {
+    let o = PL + k * PS
+    let x = g[o + X]
+    let z = g[o + Z]
+    let y = g[o + UP] + 7.0
+    let side = team(k)
+    let step = g[3].to_u64() + k * 3
+    if step % 12 == 0 {
+        g[o + FOE] = -1.0
+        let near: f32 = 34.0 + level * 16.0
+        let j: u64 = 0
+        while j < PEOPLE {
+            let e = PL + j * PS
+            if team(j) != side && g[e + GONE] <= 0.0 {
+                let dx = g[e + X] - x
+                let dz = g[e + Z] - z
+                let d = std.f32.sqrt(dx * dx + dz * dz)
+                if d < near && clear(g, x, y, z, g[e + X], g[e + UP] + 6.0, g[e + Z]) {
+                    near = d
+                    g[o + FOE] = j.to_f32()
+                }
+            }
+            j += 1
+        }
+    }
+    if step % 24 == 0 {
+        let miss: f32 = if level < 1.5 { 0.62 } else { if level < 2.5 { 0.36 } else { 0.14 } }
+        g[o + ERRY] = (rnd(mut s) - 0.5) * miss
+        g[o + ERRP] = (rnd(mut s) - 0.5) * miss * 0.6
+        if rnd(mut s) < 0.25 { g[o + STRAFE] = 0.0 - g[o + STRAFE] }
+    }
+    let tx = g[o + TX] - x
+    let tz = g[o + TZ] - z
+    g[o + THINK] -= 1.0
+    if g[o + THINK] <= 0.0 || tx * tx + tz * tz < 50.0 {
+        g[o + THINK] = 150.0 + rnd(mut s) * 60.0
+        let best: f32 = -1000.0
+        let tries: u64 = if level < 1.5 { 3 } else { if level < 2.5 { 9 } else { 18 } }
+        let j: u64 = 0
+        while j < tries {
+            let cx = 8.0 + rnd(mut s) * (nx.to_f32() - 16.0)
+            let cz = 8.0 + rnd(mut s) * (ny.to_f32() - 16.0)
+            let far = std.f32.sqrt((cx - x) * (cx - x) + (cz - z) * (cz - z))
+            let need = want(a, b, q, nx, ny, cx, cz, side)
+            let score = (if g[o + DRY] > 0.5 { 11.0 - need } else { need }) * 9.0 - far * 0.45
+            if score > best && far > 12.0 {
+                best = score
+                g[o + TX] = cx
+                g[o + TZ] = cz
+            }
+            j += 1
+        }
+        tx = g[o + TX] - x
+        tz = g[o + TZ] - z
+    }
+    let d = std.f32.sqrt(tx * tx + tz * tz) + 0.01
+    let mx = tx / d
+    let mz = tz / d
+    let i: u64 = 0
+    while i < BALLS {
+        let ax = x - g[BL + i * 3]
+        let az = z - g[BL + i * 3 + 1]
+        let l = std.f32.sqrt(ax * ax + az * az) + 0.01
+        let gap = l - g[BL + i * 3 + 2] - GIRTH
+        if gap < 9.0 && ax * mx + az * mz < 0.0 {
+            let f = (9.0 - gap) * 0.13
+            let turn: f32 = if ax * mz - az * mx > 0.0 { -1.0 } else { 1.0 }
+            mx += (ax / l * 0.5 - az / l * turn) * f
+            mz += (az / l * 0.5 + ax / l * turn) * f
+        }
+        i += 1
+    }
+    let yaw = std.f32.atan2(mx, 0.0 - mz) + std.f32.sin(g[3] * 0.045 + k.to_f32()) * 0.55
+    let pitch: f32 = -0.24 + std.f32.sin(g[3] * 0.031) * 0.14
+    let fight = g[o + FOE] >= 0.0
+    // Bots stop for breath in a fight, longer on easy, which leaves an opening.
+    let rest: u64 = if level < 1.5 { 60 } else { if level < 2.5 { 36 } else { 10 } }
+    let fire = g[o + DRY] < 0.5 && !(fight && (g[3].to_u64() + k * 37) % 110 < rest)
+    if fight {
+        let e = PL + g[o + FOE].to_u64() * PS
+        let fx = g[e + X] - x
+        let fz = g[e + Z] - z
+        let far = std.f32.sqrt(fx * fx + fz * fz) + 0.01
+        let fast = spec(g, o, 4)
+        let lead = far / fast * 0.7
+        fx += g[e + VX] * lead
+        fz += g[e + VZ] * lead
+        yaw = std.f32.atan2(fx, 0.0 - fz) + g[o + ERRY]
+        pitch = std.f32.atan2(g[e + UP] + 5.0 - y, far) + 0.5 * DROP * FLIGHT[gun_of(g, o) * 4] * far / (fast * fast) - spec(g, o, 7) / fast + g[o + ERRP]
+        let close: f32 = if g[o + HP] < 2.5 { -0.9 } else { if far > 42.0 { 0.7 } else { if far < 22.0 { -0.5 } else { 0.0 } } }
+        mx = fx / far * close - fz / far * g[o + STRAFE] * 0.75 + mx * 0.25
+        mz = fz / far * close + fx / far * g[o + STRAFE] * 0.75 + mz * 0.25
+    }
+    let turn: f32 = if level < 1.5 { 0.028 } else { if level < 2.5 { 0.048 } else { 0.10 } }
+    g[o + YAW] = wrap(g[o + YAW] + clamp(wrap(yaw - g[o + YAW]), 0.0 - turn, turn))
+    g[o + PITCH] += clamp(pitch - g[o + PITCH], 0.0 - turn, turn)
+    let n = std.f32.sqrt(mx * mx + mz * mz) + 0.01
+    let speed: f32 = if level < 1.5 { 0.5 } else { if level < 2.5 { 0.7 } else { 0.95 } }
+    let moved = std.f32.abs(g[o + VX]) + std.f32.abs(g[o + VZ])
+    let jump = false
+    if moved < 0.16 { g[o + STUCK] += 1.0 } else { g[o + STUCK] *= 0.9 }
+    if g[o + STUCK] > 22.0 {
+        jump = true
+        g[o + STUCK] = 0.0
+        if rnd(mut s) < 0.6 { g[o + THINK] = 0.0 }
+        g[o + STRAFE] = 0.0 - g[o + STRAFE]
+    }
+    if fight && g[o + FLASH] > 0.5 && rnd(mut s) < 0.02 * level { jump = true }
+    Pad { mx: mx / n * speed, mz: mz / n * speed, fire, jump, burst: fight && rnd(mut s) < 0.03, load: !fight && g[o + INK] < 0.3 }
+}
+
+/// One sixtieth of a second.
+pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32],
+    mut t: [f32], mut w: [f32], m: [f32], q: [f32], mut wa: [f32], mut wb: [f32], nx32: u32, ny32: u32) {
+    let nx = nx32.to_u64()
+    let ny = ny32.to_u64()
+    let live = g[0] > 0.0
+    if live {
+        g[0] -= 1.0 / 60.0
+        if g[0] < 0.0 { g[0] = 0.0 }
+    }
+    let k: u64 = 0
+    while k < PEOPLE {
+        let o = PL + k * PS
+        let side: f32 = team(k).to_f32()
+        g[o + CTRL] = inp[k * 8 + 7]
+        if g[o + CTRL] == AWAY {
+            g[o + FLASH] *= 0.88
+            if g[o + GONE] <= 0.0 && g[o + UP] < 1.0 {
+                splat(mut u, mut v, mut a, mut b, q, nx, ny, g[o + X], g[o + Z], 6.5, g[o + VX] * 0.25, g[o + VZ] * 0.25, side, 0.0, 0.03, 0.0)
+            }
+        } else { if g[o + GONE] > 0.0 {
+            g[o + GONE] -= 1.0
+            if g[o + GONE] <= 0.0 {
+                spawn(mut g, k, nx, ny)
+                splat(mut u, mut v, mut a, mut b, q, nx, ny, g[o + X], g[o + Z], 11.0, 0.0, 0.0, side, 0.9, 0.3, 0.0)
+            }
+        } else {
+            let c = k * 8
+            let pad = Pad { mx: inp[c], mz: inp[c + 1], fire: inp[c + 4] > 0.5 && inp[c + 4] < 1.5, jump: inp[c + 5] > 0.5, burst: inp[c + 6] > 0.5, load: inp[c + 4] > 1.5 }
+            if inp[c + 7] > 0.5 {
+                pad = think(mut g, mut s, a, b, q, nx, ny, k, inp[c + 7])
+            } else {
+                g[o + YAW] = inp[c + 2]
+                g[o + PITCH] = inp[c + 3]
+            }
+            if !live { pad = Pad { mx: 0.0, mz: 0.0, fire: false, jump: false, burst: false, load: false } }
+            let mx = pad.mx
+            let mz = pad.mz
+            let x = g[o + X]
+            let z = g[o + Z]
+            let up = g[o + UP]
+            // What is underfoot: the floor, or a crate this body is above.
+            let ground: f32 = 0.0
+            let kind: f32 = 0.0
+            let i: u64 = 0
+            while i < CRATES {
+                let r = CR + i * 5
+                if x > g[r] - 2.0 && x < g[r + 2] + 2.0 && z > g[r + 1] - 2.0 && z < g[r + 3] + 2.0 && up > g[r + 4] - 1.3 {
+                    ground = g[r + 4]
+                    kind = i.to_f32() + 1.0
+                }
+                i += 1
+            }
+            let air = up > ground + 0.01
+            let cell = clamp(z, 0.0, ny.to_f32() - 1.0).to_u64() * nx + clamp(x, 0.0, nx.to_f32() - 1.0).to_u64()
+            let own = if side < 0.5 { a[cell] } else { b[cell] }
+            let foe = if side < 0.5 { b[cell] } else { a[cell] }
+            let on: f32 = if air { 0.0 } else { if own > 0.35 && own > foe { 1.0 } else { if foe > 0.35 { -1.0 } else { 0.0 } } }
+            g[o + ON] = on
+            let mag = std.f32.sqrt(mx * mx + mz * mz)
+            let hot = g[o + BURST] > 0.0
+            let top: f32 = if air { 0.74 } else { if on > 0.5 { 0.84 } else { if on < -0.5 { 0.42 } else { 0.62 } } }
+            if hot { top = std.num.max(top, 0.66) * 1.2 }
+            let grip: f32 = if air { 0.05 } else { 0.17 }
+            g[o + VX] += (mx * top + u[cell] * 0.1 - g[o + VX]) * grip
+            g[o + VZ] += (mz * top + v[cell] * 0.1 - g[o + VZ]) * grip
+            let px = x + g[o + VX]
+            let pz = z + g[o + VZ]
+            if pad.jump && !air {
+                g[o + VUP] = 1.0
+                if k == 0 { count(mut s, 6) }
+            }
+            if air || g[o + VUP] > 0.0 {
+                up += g[o + VUP]
+                g[o + VUP] -= FALL
+                if up <= ground {
+                    up = ground
+                    if g[o + VUP] < -0.5 && kind == 0.0 {
+                        // Landing slaps the ink outwards.
+                        splat(mut u, mut v, mut a, mut b, q, nx, ny, px, pz, 10.0, 0.0, 0.0, side, 0.0, 0.5, 0.0)
+                    }
+                    if k == 0 { count(mut s, 2) }
+                    g[o + VUP] = 0.0
+                }
+            }
+            i = 0
+            while i < CRATES {
+                let r = CR + i * 5
+                if up < g[r + 4] - 1.3 {
+                    let cx = clamp(px, g[r], g[r + 2])
+                    let cz = clamp(pz, g[r + 1], g[r + 3])
+                    let dx = px - cx
+                    let dz = pz - cz
+                    let d2 = dx * dx + dz * dz
+                    if d2 < GIRTH * GIRTH {
+                        if d2 > 0.0001 {
+                            let l = std.f32.sqrt(d2)
+                            px = cx + dx / l * GIRTH
+                            pz = cz + dz / l * GIRTH
+                        } else {
+                            px = x
+                            pz = z
+                        }
+                    }
+                }
+                i += 1
+            }
+            i = 0
+            while i < BALLS {
+                let r = g[BL + i * 3 + 2] + 3.8
+                let ax = px - g[BL + i * 3]
+                let az = pz - g[BL + i * 3 + 1]
+                let cy = up + 3.8
+                if up > ground + 0.01 {
+                    // In the air a chrome ball is a bumper.
+                    let l = std.f32.sqrt(ax * ax + az * az + cy * cy) + 0.001
+                    if l < r {
+                        px += ax / l * (r - l)
+                        pz += az / l * (r - l)
+                        up += cy / l * (r - l)
+                        if cy / l > 0.35 && g[o + VUP] < 0.0 {
+                            g[o + VUP] = 1.15
+                            if k == 0 { count(mut s, 6) }
+                        }
+                    }
+                } else {
+                    if r > cy {
+                        let flat = std.f32.sqrt(r * r - cy * cy)
+                        let l = std.f32.sqrt(ax * ax + az * az) + 0.001
+                        if l < flat {
+                            px += ax / l * (flat - l)
+                            pz += az / l * (flat - l)
+                        }
+                    }
+                }
+                i += 1
+            }
+            px = clamp(px, GIRTH + 1.0, nx.to_f32() - 2.0 - GIRTH)
+            pz = clamp(pz, GIRTH + 1.0, ny.to_f32() - 2.0 - GIRTH)
+            g[o + VX] = px - x
+            g[o + VZ] = pz - z
+            g[o + X] = px
+            g[o + Z] = pz
+            g[o + UP] = up
+            if up < 1.0 { splat(mut u, mut v, mut a, mut b, q, nx, ny, px, pz, 6.5, g[o + VX] * 0.25, g[o + VZ] * 0.25, side, 0.0, 0.03, 0.0) }
+
+            let gain: f32 = if pad.fire { 0.0 } else { if on > 0.5 { 0.0016 } else { 0.0003 } }
+            g[o + INK] = clamp(g[o + INK] + gain, 0.0, 1.0)
+            if g[o + INK] < 0.03 { g[o + DRY] = 1.0 }
+            if g[o + INK] > 0.22 { g[o + DRY] = 0.0 }
+            g[o + HP] = clamp(g[o + HP] + (if on > 0.5 { 0.010 } else { 0.002 }), 0.0, 7.0)
+            if g[o + SAFE] > 0.0 { g[o + SAFE] -= 1.0 }
+            if g[o + CD] > 0.0 { g[o + CD] -= 1.0 }
+            g[o + FLASH] *= 0.88
+            if hot {
+                g[o + BURST] -= 1.0
+            } else {
+                if live { g[o + METER] = clamp(g[o + METER] + 0.0005, 0.0, 1.0) }
+                if pad.burst && g[o + METER] >= 1.0 {
+                    g[o + BURST] = BURST_STEPS
+                    g[o + METER] = 0.0
+                    g[o + INK] = 1.0
+                    count(mut s, 5)
+                }
+            }
+            // An empty tank reloads by itself.
+            if g[o + LOAD] > 0.0 {
+                g[o + LOAD] -= 1.0
+                if hot { g[o + LOAD] = 0.0 }
+                if g[o + LOAD] <= 0.0 {
+                    g[o + INK] = 1.0
+                    g[o + DRY] = 0.0
+                    if k == 0 { count(mut s, 11) }
+                }
+            } else {
+                if !hot && live && (g[o + DRY] > 0.5 || (pad.load && g[o + INK] < 0.97)) {
+                    g[o + LOAD] = spec(g, o, 8)
+                    if k == 0 { count(mut s, 10) }
+                }
+            }
+            // A pulse always finishes its three beats.
+            let beat = g[VOLLEY + k].to_u64() % 3
+            if g[o + LOAD] > 0.0 || gun_of(g, o) != PULSE { g[VOLLEY + k] = 0.0 }
+            if (pad.fire || (beat > 0 && gun_of(g, o) == PULSE)) && g[o + CD] <= 0.0 && g[o + LOAD] <= 0.0 && (hot || g[o + DRY] < 0.5) {
+                let yaw = g[o + YAW]
+                let pitch = clamp(g[o + PITCH], -1.4, 1.4)
+                let cp = std.f32.cos(pitch)
+                let fx = std.f32.sin(yaw)
+                let fz = 0.0 - std.f32.cos(yaw)
+                let shots = spec(g, o, 2).to_u64()
+                let wide = spec(g, o, 3)
+                g[o + CD] = spec(g, o, 0)
+                if gun_of(g, o) == PULSE {
+                    g[VOLLEY + k] += 1.0
+                    if g[VOLLEY + k] >= 3.0 {
+                        g[VOLLEY + k] = 0.0
+                        g[o + CD] = 15.0
+                    }
+                }
+                if hot {
+                    // Burst: twice the shots or more, at nearly twice the pace, for free.
+                    g[o + CD] = std.num.max(3.0, g[o + CD] * 0.6)
+                    shots = if shots > 1 { 14 } else { if g[o + CD] < 4.0 { 3 } else { 2 } }
+                    wide = std.num.max(wide, if gun_of(g, o) == SYNTH { 0.03 } else { if gun_of(g, o) == PULSE { 0.08 } else { 0.16 } })
+                } else {
+                    g[o + INK] -= spec(g, o, 1)
+                }
+                let j: u64 = 0
+                while j < shots {
+                    let e = (rnd(mut s) - 0.5) * wide
+                    let f = (rnd(mut s) - 0.5) * wide
+                    let sp = spec(g, o, 4) * (0.92 + rnd(mut s) * 0.16)
+                    let dx = fx * cp - fz * e
+                    let dz = fz * cp + fx * e
+                    let size = spec(g, o, 5) + rnd(mut s) * spec(g, o, 6)
+                    // Dual Sync fires from the left and right hand in turn.
+                    let off: f32 = if gun_of(g, o) == DUAL && g[6].to_u64() % 2 == 0 { -1.6 } else { 1.3 }
+                    let bx = px + fx * cp * 4.5 - fz * off
+                    let by = up + 7.1 + std.f32.sin(pitch) * 4.5
+                    let bz = pz + fz * cp * 4.5 + fx * off
+                    let ux = dx * sp + g[o + VX] * 0.5
+                    let uy = (std.f32.sin(pitch) + f) * sp + spec(g, o, 7)
+                    let uz = dz * sp + g[o + VZ] * 0.5
+                    shoot(mut g, bx, by, bz, ux, uy, uz, size, k.to_f32())
+                    note(mut g, bx, by, bz, ux, uy, uz, size, k.to_f32())
+                    j += 1
+                }
+                // Firing drips underfoot, so nobody stays stuck on the rival's colour.
+                if up <= ground + 0.5 { splat(mut u, mut v, mut a, mut b, q, nx, ny, px, pz, 5.5, 0.0, 0.0, side, 0.3, 0.02, kind) }
+                if k == 0 { count(mut s, 1) }
+            }
+        } }
+        k += 1
+    }
+
+    let i: u64 = 0
+    while i < SHOTS {
+        let o = SH + i * 8
+        if g[o + 6] > 0.0 { fly(mut g, mut s, mut u, mut v, mut a, mut b, q, mut wa, mut wb, nx, ny, o, live) }
+        i += 1
+    }
+
+    swirl(mut u, mut v, mut t, m, nx, ny, 0.055)
+    project(mut u, mut v, mut p, mut t, m, nx, ny)
+    copy_into(u, mut t)
+    copy_into(v, mut w)
+    advect2(t, w, t, w, mut u, mut v, nx, ny)
+    advect2(u, v, a, b, mut t, mut w, nx, ny)
+    settle(t, w, mut a, mut b, m, nx, ny)
+    drag(mut u, mut v, a, b)
+
+    g[3] += 1.0
+    let tick = g[3].to_u64()
+    if tick % 3 == 0 { drip(mut wa, mut wb) }
+    if tick % 6 == 0 { tally(mut g, a, b, q) }
+}
+
+/// Everything a pop does to the score and the floor.
+priv fn popped(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u64, ny: u64, who: u64, by: u64) {
+    let e = PL + who * PS
+    let me = PL + by * PS
+    g[me + POPS] += 1.0
+    g[me + METER] = clamp(g[me + METER] + 0.2, 0.0, 1.0)
+    s[8] = by.to_u32()
+    s[9] = who.to_u32()
+    count(mut s, 4)
+    splat(mut u, mut v, mut a, mut b, q, nx, ny, g[e + X], g[e + Z], 20.0, 0.0, 0.0, team(by).to_f32(), 1.1, 1.3, 0.0)
+}
+
+/// A pop that another machine reported.
+pub fn remote_pop(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u32, ny: u32, who: u32, by: u32) {
+    if who < 4 && by < 4 { popped(mut g, mut s, mut u, mut v, mut a, mut b, q, nx.to_u64(), ny.to_u64(), who.to_u64(), by.to_u64()) }
+}
+
+/// A shot fired on another machine: it flies and paints here as it does there.
+pub fn remote_shot(mut g: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u32, ny: u32,
+    x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, r: f32, who: u32) {
+    if who > 3 { return }
+    let o = PL + who.to_u64() * PS
+    shoot(mut g, x, y, z, vx, vy, vz, r, who.to_f32())
+    if g[o + UP] < 1.0 {
+        splat(mut u, mut v, mut a, mut b, q, nx.to_u64(), ny.to_u64(), g[o + X], g[o + Z], 5.5, 0.0, 0.0, team(who.to_u64()).to_f32(), 0.3, 0.02, 0.0)
+    }
+}
+
+/// Moves one shot and paints whatever it meets.
+priv fn fly(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32],
+    mut wa: [f32], mut wb: [f32], nx: u64, ny: u64, o: u64, live: bool) {
+    let r = g[o + 6]
+    let from = g[o + 7].to_u64()
+    let side: f32 = team(from).to_f32()
+    let ox = g[o]
+    let oz = g[o + 2]
+    let oy = g[o + 1]
+    let x = ox + g[o + 3]
+    let y = oy + g[o + 4]
+    let z = oz + g[o + 5]
+    let made = maker(r)
+    g[o + 4] -= DROP * FLIGHT[made * 4]
+    g[o + 3] *= FLIGHT[made * 4 + 1]
+    g[o + 5] *= FLIGHT[made * 4 + 1]
+    let vx = g[o + 3] * 0.2
+    let vz = g[o + 5] * 0.2
+    let size = r * FLIGHT[made * 4 + 3] + 0.9
+    let blue: f32 = if side > 0.5 { 100.0 } else { 0.0 }
+    let w = nx.to_f32()
+    let h = ny.to_f32()
+    let k: u64 = 0
+    while k < PEOPLE {
+        let e = PL + k * PS
+        if team(k) != team(from) && g[e + GONE] <= 0.0 {
+            let dx = x - g[e + X]
+            let dy = (y - g[e + UP] - 5.6) * 0.8
+            let dz = z - g[e + Z]
+            let reach = 4.4 + r
+            if dx * dx + dy * dy + dz * dz < reach * reach {
+                g[o + 6] = 0.0
+                heard(mut g, x, y, z, r, 10.0 + blue)
+                if made == BASS { burst_open(mut g, mut s, ox, oy, oz, 0.0, 0.0, from.to_f32()) }
+                if g[e + SAFE] <= 0.0 && live {
+                    let me = PL + from * PS
+                    let hurt = damage(r)
+                    g[e + FLASH] = 1.0
+                    g[me + METER] = clamp(g[me + METER] + 0.03 + 0.01 * hurt, 0.0, 1.0)
+                    // A player on another machine takes the damage there, and tells everyone.
+                    if g[e + CTRL] == AWAY {
+                        if from == 0 { count(mut s, 7) }
+                        return
+                    }
+                    g[e + HP] -= hurt
+                    g[e + VX] += g[o + 3] * 0.1
+                    g[e + VZ] += g[o + 5] * 0.1
+                    if from == 0 { count(mut s, 7) }
+                    if k == 0 { count(mut s, 3) }
+                    if g[e + HP] <= 0.0 {
+                        g[e + GONE] = 180.0
+                        g[e + DEATHS] += 1.0
+                        g[e + KILLER] = from.to_f32()
+                        popped(mut g, mut s, mut u, mut v, mut a, mut b, q, nx, ny, k, from)
+                    }
+                }
+                return
+            }
+        }
+        k += 1
+    }
+    let c = inside(g, x, y, z)
+    if c < CRATES {
+        g[o + 6] = 0.0
+        count(mut s, 2)
+        heard(mut g, ox, oy, oz, r, blue)
+        if made == BASS { burst_open(mut g, mut s, ox, std.num.max(oy, 0.5), oz, 0.0 - g[o + 3], 0.0 - g[o + 5], from.to_f32()) }
+        let n = CR + c * 5
+        if oy >= g[n + 4] {
+            splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, size, 0.0, 0.0, side, 0.9, 0.0, c.to_f32() + 1.0)
+            bounce(mut g, o, r, 1)
+            return
+        }
+        let at = column(g, c)
+        let sx = (g[n + 2] - g[n]).to_u64()
+        let sz = (g[n + 3] - g[n + 1]).to_u64()
+        let tall = g[n + 4]
+        if ox <= g[n] { smear(mut wa, mut wb, at, sz, ROWS, tall, z - g[n + 1], y, size, side) } else {
+            if ox >= g[n + 2] { smear(mut wa, mut wb, at + sz, sz, ROWS, tall, z - g[n + 1], y, size, side) } else {
+                if oz <= g[n + 1] { smear(mut wa, mut wb, at + 2 * sz, sx, ROWS, tall, x - g[n], y, size, side) } else {
+                    smear(mut wa, mut wb, at + 2 * sz + sx, sx, ROWS, tall, x - g[n], y, size, side)
+                }
+            }
+        }
+        splat(mut u, mut v, mut a, mut b, q, nx, ny, ox, oz, size * 0.6, 0.0, 0.0, side, 0.35, 0.05, 0.0)
+        bounce(mut g, o, r, if ox <= g[n] || ox >= g[n + 2] { 0 } else { 2 })
+        return
+    }
+    if x < 1.0 || z < 1.0 || x > w - 1.0 || z > h - 1.0 {
+        g[o + 6] = 0.0
+        if y < WALL && y > 0.0 {
+            count(mut s, 2)
+            heard(mut g, ox, y, oz, r, blue)
+            if made == BASS { burst_open(mut g, mut s, ox, oy, oz, 0.0 - g[o + 3], 0.0 - g[o + 5], from.to_f32()) }
+            if z < 1.0 { smear(mut wa, mut wb, 0, nx, 0, WALL, x, y, size, side) } else {
+                if x > w - 1.0 { smear(mut wa, mut wb, nx, ny, 0, WALL, z, y, size, side) } else {
+                    if z > h - 1.0 { smear(mut wa, mut wb, nx + ny, nx, 0, WALL, x, y, size, side) } else {
+                        smear(mut wa, mut wb, 2 * nx + ny, ny, 0, WALL, z, y, size, side)
+                    }
+                }
+            }
+            splat(mut u, mut v, mut a, mut b, q, nx, ny, clamp(x, 2.0, w - 3.0), clamp(z, 2.0, h - 3.0), size * 0.6, 0.0, 0.0, side, 0.35, 0.05, 0.0)
+            bounce(mut g, o, r, if x < 1.0 || x > w - 1.0 { 0 } else { 2 })
+        }
+        return
+    }
+    if y < 0.4 {
+        g[o + 6] = 0.0
+        count(mut s, 2)
+        heard(mut g, x, 0.0, z, r, blue)
+        splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, size, vx, vz, side, 0.72, if made == BASS { 0.9 } else { 0.2 }, 0.0)
+        if made == BASS { burst_open(mut g, mut s, x, 0.6, z, g[o + 3], g[o + 5], from.to_f32()) }
+        bounce(mut g, o, r, 1)
+        return
+    }
+    // Synth-Wave draws a line of ink under its whole path; the cannon's blob dribbles.
+    if made == BASS && g[3].to_u64() % 3 == 0 { splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, 3.4, 0.0, 0.0, side, 0.5, 0.02, 0.0) }
+    if made == SYNTH { splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, 5.6, 0.0, 0.0, side, 0.7, 0.02, 0.0) }
+    g[o] = x
+    g[o + 1] = y
+    g[o + 2] = z
+    let j: u64 = 0
+    while j < BALLS {
+        let bx = x - g[BL + j * 3]
+        let bz = z - g[BL + j * 3 + 1]
+        let br = g[BL + j * 3 + 2]
+        let l = std.f32.sqrt(bx * bx + y * y + bz * bz) + 0.01
+        if l < br + r {
+            // Chrome sheds ink: the shot glances off.
+            let dot = (g[o + 3] * bx + g[o + 4] * y + g[o + 5] * bz) / l
+            if dot < 0.0 {
+                g[o + 3] -= 1.6 * dot * bx / l
+                g[o + 4] -= 1.6 * dot * y / l
+                g[o + 5] -= 1.6 * dot * bz / l
+            }
+            g[o] += bx / l * (br + r - l)
+            g[o + 1] += y / l * (br + r - l)
+            g[o + 2] += bz / l * (br + r - l)
+        }
+        j += 1
+    }
+}
+
+/// Share of the ground, crate tops included, that each side holds.
+priv fn tally(mut g: [f32], a: [f32], b: [f32], q: [f32]) {
+    let ca: u64 = 0
+    let cb: u64 = 0
+    let all: u64 = 0
+    let i: u64 = 0
+    while i < a.len() {
+        if q[i] < 50.0 {
+            all += 1
+            if a[i] + b[i] > 0.3 {
+                if a[i] > b[i] { ca += 1 } else { cb += 1 }
+            }
+        }
+        i += 1
+    }
+    g[1] = ca.to_f32() / all.to_f32()
+    g[2] = cb.to_f32() / all.to_f32()
+}
+
+/// Interleaves fields for the GPU: ground ink and flow into `out`, wall ink into `wo`.
+pub fn pack(a: [f32], b: [f32], u: [f32], v: [f32], mut out: [f32], wa: [f32], wb: [f32], mut wo: [f32]) {
+    let i: u64 = 0
+    while i < a.len() {
+        let o = i * 4
+        out[o] = a[i]
+        out[o + 1] = b[i]
+        out[o + 2] = u[i]
+        out[o + 3] = v[i]
+        i += 1
+    }
+    i = 0
+    while i < wa.len() {
+        wo[i * 2] = wa[i]
+        wo[i * 2 + 1] = wb[i]
+        i += 1
+    }
+}
+
+/// Plays a match between computer players. Returns the painted share, or -1 if anyone got out.
+priv fn play(steps: u64, level: f32, first: u64) -> f32 {
+    let n: u64 = 144 * 208
+    let g = Vec.filled<f32>(1248, 0.0)
+    let s = Vec.filled<u32>(16, 0)
+    let u = Vec.filled<f32>(n, 0.0)
+    let v = Vec.filled<f32>(n, 0.0)
+    let p = Vec.filled<f32>(n, 0.0)
+    let a = Vec.filled<f32>(n, 0.0)
+    let b = Vec.filled<f32>(n, 0.0)
+    let t = Vec.filled<f32>(n, 0.0)
+    let w = Vec.filled<f32>(n, 0.0)
+    let m = Vec.filled<f32>(n, 0.0)
+    let q = Vec.filled<f32>(n, 0.0)
+    let wa = Vec.filled<f32>(AW * 48, 0.0)
+    let wb = Vec.filled<f32>(AW * 48, 0.0)
+    let inp: [f32; 32] = [0.0; 32]
+    let k: u64 = 0
+    while k < PEOPLE {
+        inp[k * 8 + 7] = level
+        k += 1
+    }
+    k = 0
+    new_match(mut g, mut s, mut u, mut v, mut p, mut a, mut b, mut m, mut q, mut wa, mut wb, 144u32, 208u32, 60.0, 9u32, 3u32)
+    while k < PEOPLE {
+        g[PL + k * PS + GUN] = (k + first).to_f32()
+        k += 1
+    }
+    let i: u64 = 0
+    while i < steps {
+        step_match(mut g, mut s, inp, mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, q, mut wa, mut wb, 144u32, 208u32)
+        k = 0
+        while k < PEOPLE {
+            let o = PL + k * PS
+            if g[o + UP] < 0.0 || inside(g, g[o + X], g[o + UP] + 1.5, g[o + Z]) < CRATES { return -1.0 }
+            if g[o + X] < 5.0 || g[o + X] > 139.0 || g[o + Z] < 5.0 || g[o + Z] > 203.0 { return -1.0 }
+            k += 1
+        }
+        i += 1
+    }
+    g[1] + g[2]
+}
+
+test "computer players paint the yard with all eight guns and stay out of the walls and crates" {
+    let share = play(900, 2.0, 0)
+    assert share > 0.1
+    assert share <= 1.0
+    share = play(900, 2.0, 4)
+    assert share > 0.1
+    assert share <= 1.0
+}

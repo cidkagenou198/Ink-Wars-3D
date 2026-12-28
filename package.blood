@@ -1,5 +1,5 @@
 Package {
-    name: "inkbattle"
+    name: "inkshooter"
     src: "src"
     entry: "ink.root"
     deps: []
