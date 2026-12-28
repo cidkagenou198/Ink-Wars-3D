@@ -57,8 +57,10 @@ priv fn wash(mut o: [f32], rate: f32, at: f32, len: f32, f0: f32, f1: f32, q: f3
     let step = std.f32.exp(std.f32.ln(f1 / f0) / (len * rate))
     let lo: f32 = 0.0
     let band: f32 = 0.0
+    // Past this the filter would run away with itself.
+    let roof = std.num.min(1.2, (std.f32.sqrt(1.0 / (q * q) + 4.0) - 1.0 / q) * 0.9)
     while i < n {
-        let g = std.num.min(1.2, 2.0 * std.f32.sin(3.14159265 * std.num.min(f, rate * 0.24) / rate))
+        let g = std.num.min(roof, 2.0 * std.f32.sin(3.14159265 * std.num.min(f, rate * 0.24) / rate))
         f *= step
         let x = hiss(mut r)
         lo += g * band
@@ -98,62 +100,86 @@ priv fn drops(mut o: [f32], rate: f32, at: f32, len: f32, n: u64, f0: f32, f1: f
     }
 }
 
-/// Struck metal: a few notes that do not belong together.
-priv fn clank(mut o: [f32], rate: f32, at: f32, f: f32, amp: f32, hold: f32) {
-    let part: [f32; 5] = [1.0, 2.76, 5.40, 8.93, 1.52]
-    for j in 0..5u64 {
-        let k = j.to_f32()
-        tone(mut o, rate, at, hold * 5.0, f * part[j], f * part[j] * 0.995, amp / (1.0 + k * 0.7), hold / (1.0 + k * 0.45), 0)
-    }
+/// A soft wooden bar, like a marimba: one round note and a short knock two octaves up. Never rings like metal.
+priv fn bar(mut o: [f32], rate: f32, at: f32, f: f32, amp: f32, hold: f32) {
+    tone(mut o, rate, at, hold * 5.0, f, f, amp, hold, 0)
+    tone(mut o, rate, at, 0.10, f * 3.98, f * 3.98, amp * 0.22, 0.016, 0)
+    wash(mut o, rate, at, 0.02, 900.0, 500.0, 0.9, amp * 0.25, 0.001, 0.005, 0, (f * 13.0).to_u32())
 }
 
-/// A short hard tick, the start of every mechanical sound.
-priv fn tick(mut o: [f32], rate: f32, at: f32, f: f32, amp: f32, seed: u32) {
-    wash(mut o, rate, at, 0.022, f, f * 0.6, 2.5, amp, 0.0004, 0.004, 1, seed)
-    tone(mut o, rate, at, 0.03, f * 0.42, f * 0.30, amp * 0.45, 0.006, 3)
+/// A cork, or lips: a round note that jumps up and is gone.
+priv fn pop(mut o: [f32], rate: f32, at: f32, f: f32, amp: f32, hold: f32) {
+    tone(mut o, rate, at, hold * 4.0, f, f * 2.3, amp, hold, 0)
+    wash(mut o, rate, at, 0.018, f * 5.0, f * 2.0, 0.9, amp * 0.22, 0.001, 0.005, 0, (f * 31.0).to_u32())
 }
 
-/// Weight landing: a low knock.
+/// A tap on thick plastic: how every moving part begins.
+priv fn tok(mut o: [f32], rate: f32, at: f32, f: f32, amp: f32, seed: u32) {
+    tone(mut o, rate, at, 0.06, f * 1.5, f, amp, 0.011, 0)
+    wash(mut o, rate, at, 0.025, f * 4.0, f * 2.0, 0.9, amp * 0.5, 0.0008, 0.005, 0, seed)
+}
+
+/// Weight landing on something soft.
 priv fn thud(mut o: [f32], rate: f32, at: f32, f: f32, amp: f32, hold: f32) {
     tone(mut o, rate, at, hold * 5.0, f * 1.9, f * 0.75, amp, hold, 0)
-    wash(mut o, rate, at, 0.05, f * 9.0, f * 3.0, 0.9, amp * 0.6, 0.0005, 0.010, 0, (f * 77.0).to_u32())
+    wash(mut o, rate, at, 0.05, f * 5.0, f * 2.0, 0.8, amp * 0.5, 0.001, 0.012, 0, (f * 77.0).to_u32())
 }
 
-/// A plucked steel string. `bright` near 1 rings on, lower is muted by the palm.
-priv fn string(mut o: [f32], rate: f32, at: f32, len: f32, f: f32, amp: f32, bright: f32, seed: u32) {
-    let d: [f32; 1200] = [0.0; 1200]
+/// Ink forced out of a nozzle. It splutters: the flow breaks up `rough` times a second.
+priv fn squirt(mut o: [f32], rate: f32, at: f32, len: f32, f0: f32, f1: f32, amp: f32, rise: f32, hold: f32, rough: f32, seed: u32) {
     let r = seed | 1
-    let size = std.num.clamp((rate / f).to_u64(), 2, 1199)
-    for j in 0..size { d[j] = hiss(mut r) }
     let i = cap(o, at * rate)
+    let start = i
     let n = cap(o, (at + len) * rate)
-    let j: u64 = 0
+    let lo: f32 = 0.0
+    let band: f32 = 0.0
+    let l2: f32 = 0.0
+    let gate: f32 = 0.6
+    let goal: f32 = 1.0
+    let next: f32 = 0.0
     while i < n {
-        let k = if j + 1 >= size { 0u64 } else { j + 1 }
-        let x = d[j]
-        d[j] = (x * 0.55 + d[k] * 0.45) * bright
-        o[i] += x * amp * std.num.min(1.0, (n - i).to_f32() / (0.01 * rate))
-        j = k
+        let t = (i - start).to_f32() / rate
+        let f = f0 + (f1 - f0) * t / len
+        if t > next {
+            goal = 0.30 + 0.70 * std.f32.abs(hiss(mut r))
+            next = t + (0.5 + std.f32.abs(hiss(mut r))) / rough
+        }
+        gate += (goal - gate) * 0.02
+        let g = 2.0 * std.f32.sin(3.14159265 * f * (0.75 + 0.5 * gate) / rate)
+        let x = hiss(mut r)
+        lo += g * band
+        band += g * (x - lo - band * 0.75)
+        l2 += (band - l2) * 0.35
+        let up = if t < rise { t / rise } else { std.f32.exp((rise - t) / hold) }
+        o[i] += l2 * amp * 2.6 * gate * up * std.num.min(1.0, (n - i).to_f32() / (0.006 * rate))
         i += 1
     }
 }
 
-/// An overdriven amp and its speaker: pushes the sound hard, then takes the fizz and the mud away.
-priv fn amp_up(mut o: [f32], from: f32, to: f32, rate: f32, drive: f32, high: f32, out: f32) {
-    let i = cap(o, from * rate)
-    let n = cap(o, to * rate)
-    let lo: f32 = 0.0
-    let l2: f32 = 0.0
-    let dc: f32 = 0.0
+/// Liquid pouring through a neck: glug, glug, each one a little higher as the tank fills.
+priv fn glugs(mut o: [f32], rate: f32, at: f32, n: u64, gap: f32, f: f32, amp: f32) {
+    let t = at
+    for j in 0..n {
+        let k = j.to_f32()
+        bubble(mut o, rate, t, f * (1.0 + 0.16 * k), amp * (1.0 - 0.06 * k), 5.0, 0.034)
+        bubble(mut o, rate, t + gap * 0.38, f * (1.45 + 0.16 * k), amp * 0.4, 8.0, 0.018)
+        t += gap * (1.0 - 0.04 * k)
+    }
+}
+
+/// Rubs the sharp edges off, the way thick liquid does, then lifts the wet middle so that small speakers carry it.
+/// `high` is where the brightness ends, `lift` how much of everything over 600 is added again.
+priv fn soften(mut o: [f32], n: u64, rate: f32, high: f32, lift: f32) {
     let a = 1.0 - std.f32.exp(-6.2831853 * high / rate)
-    let c = 1.0 - std.f32.exp(-6.2831853 * 70.0 / rate)
-    while i < n {
-        let x = std.f32.tanh(o[i] * drive + 0.12) - 0.1194
-        lo += (x - lo) * a
-        l2 += (lo - l2) * a
-        dc += (l2 - dc) * c
-        o[i] = (l2 - dc) * out
-        i += 1
+    let c = 1.0 - std.f32.exp(-6.2831853 * 600.0 / rate)
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let low: f32 = 0.0
+    for i in 0..n {
+        x += (o[i] - x) * a
+        y += (x - y) * a
+        low += (y - low) * c
+        o[i] = y + (y - low) * lift
     }
 }
 
@@ -165,182 +191,153 @@ priv fn finish(mut o: [f32], n: u64, top: f32) {
     for i in 0..n { o[i] *= k }
 }
 
-/// What each gun says when it fires.
+/// What each gun says when it fires. All of them throw ink, so all of them are wet.
 priv fn shot(mut o: [f32], gun: u32, take: u32, rate: f32) -> f32 {
     let s = seed_of(gun, take, 5)
-    let t = take.to_f32()
+    let t = 1.0 + (take % 4).to_f32() * 0.05
     if gun == 0 {
-        // Amp-Fire: one palm-muted chug through a cooking amp, with a quick squirt of ink behind it.
-        let f: f32 = 82.4 * (if take % 4 == 3 { 1.189 } else { 1.0 })
-        string(mut o, rate, 0.0, 0.13, f, 0.9, 0.972, s)
-        string(mut o, rate, 0.0, 0.13, f * 1.4983, 0.7, 0.972, s + 9)
-        tone(mut o, rate, 0.0, 0.07, 210.0, 62.0, 0.9, 0.022, 0)
-        amp_up(mut o, 0.0, 0.14, rate, 3.4, 3600.0, 0.9)
-        wash(mut o, rate, 0.002, 0.09, 3200.0 + t * 160.0, 700.0, 1.8, 0.55, 0.003, 0.022, 1, s)
-        bubble(mut o, rate, 0.018, 520.0 + t * 46.0, 0.40, 9.0, 0.020)
-        return 0.16
+        // Amp-Fire: pwip, pwip, pwip. A fat little squirt with a push behind it.
+        tone(mut o, rate, 0.0, 0.09, 190.0, 66.0, 1.0, 0.024, 0)
+        squirt(mut o, rate, 0.0, 0.12, 1700.0 * t, 620.0, 1.5, 0.004, 0.026, 90.0, s)
+        bubble(mut o, rate, 0.012, 330.0 * t, 0.75, 15.0, 0.022)
+        return 0.17
     }
     if gun == 1 {
-        // Street Riot: two barrels a hair apart, a wide wet sheet of ink, and the pipes ringing after.
-        for j in 0..2u64 {
-            let a = j.to_f32() * 0.024
-            tone(mut o, rate, a, 0.20, 240.0, 44.0, 1.0, 0.050, 0)
-            wash(mut o, rate, a, 0.16, 5200.0, 420.0, 0.8, 1.0, 0.0008, 0.030, 0, s + j.to_u32())
-        }
-        amp_up(mut o, 0.0, 0.24, rate, 2.6, 5200.0, 0.95)
-        clank(mut o, rate, 0.012, 610.0 + t * 14.0, 0.11, 0.085)
-        wash(mut o, rate, 0.03, 0.30, 2600.0, 500.0, 1.4, 0.42, 0.012, 0.070, 1, s + 3)
-        drops(mut o, rate, 0.04, 0.32, 16, 380.0, 1900.0, 0.17, s + 4)
+        // Street Riot: SPLOOSH. Two buckets thrown at once, then the drops come down.
+        tone(mut o, rate, 0.0, 0.26, 170.0, 42.0, 1.3, 0.060, 0)
+        tone(mut o, rate, 0.028, 0.22, 140.0, 46.0, 0.8, 0.045, 0)
+        wash(mut o, rate, 0.0, 0.32, 3400.0, 450.0, 0.8, 1.8, 0.004, 0.070, 0, s)
+        squirt(mut o, rate, 0.02, 0.36, 1500.0 * t, 500.0, 1.4, 0.02, 0.095, 60.0, s + 3)
+        bubble(mut o, rate, 0.05, 165.0 * t, 0.6, 7.0, 0.050)
+        drops(mut o, rate, 0.08, 0.38, 16, 300.0, 1100.0, 0.24, s + 4)
         return 0.60
     }
     if gun == 2 {
-        // Bass Cannon: the speaker cone punches, then a huge blob gulps out of the pipe and wobbles away.
-        tone(mut o, rate, 0.0, 0.70, 165.0, 31.0, 1.25, 0.20, 0)
-        tone(mut o, rate, 0.0, 0.35, 82.0, 36.0, 0.5, 0.10, 1)
-        wash(mut o, rate, 0.0, 0.10, 900.0, 160.0, 0.9, 0.9, 0.002, 0.03, 0, s)
-        amp_up(mut o, 0.0, 0.75, rate, 2.2, 1500.0, 1.0)
-        // Bl-oo-oop
-        bubble(mut o, rate, 0.035, 118.0 + t * 5.0, 0.85, 5.4, 0.105)
-        bubble(mut o, rate, 0.150, 205.0 + t * 9.0, 0.42, 6.5, 0.060)
-        bubble(mut o, rate, 0.245, 300.0, 0.24, 8.0, 0.040)
-        wash(mut o, rate, 0.05, 0.42, 700.0, 190.0, 3.0, 0.30, 0.05, 0.12, 1, s + 1)
-        drops(mut o, rate, 0.22, 0.40, 9, 240.0, 820.0, 0.12, s + 2)
+        // Bass Cannon: BLOOOP. One enormous bubble leaves the pipe and two more follow it.
+        tone(mut o, rate, 0.0, 0.55, 105.0, 34.0, 1.2, 0.15, 0)
+        bubble(mut o, rate, 0.020, 92.0 * t, 1.25, 6.2, 0.125)
+        bubble(mut o, rate, 0.185, 150.0 * t, 0.62, 7.0, 0.072)
+        bubble(mut o, rate, 0.300, 225.0 * t, 0.36, 8.5, 0.046)
+        squirt(mut o, rate, 0.0, 0.40, 620.0, 260.0, 0.9, 0.03, 0.11, 34.0, s + 1)
+        // Small speakers cannot play the big one, so its skin wobbles higher up too.
+        bubble(mut o, rate, 0.028, 290.0 * t, 0.42, 6.0, 0.085)
+        bubble(mut o, rate, 0.190, 460.0 * t, 0.26, 6.5, 0.050)
+        wash(mut o, rate, 0.0, 0.20, 1900.0, 380.0, 0.8, 0.8, 0.008, 0.045, 0, s + 6)
+        drops(mut o, rate, 0.28, 0.45, 12, 300.0, 950.0, 0.24, s + 2)
         return 0.95
     }
     if gun == 3 {
-        // Cyber-Pulse: a charged coil letting go, ringing wire, a droplet at the end. Climbs over its three shots.
-        let up = 1.0 + (take % 3).to_f32() * 0.12
-        let ph: f32 = 0.0
-        let i: u64 = 0
-        let n = cap(o, 0.13 * rate)
-        while i < n {
-            let x = i.to_f32() / rate
-            let f = (340.0 + 1900.0 * std.f32.exp(0.0 - x * 34.0)) * up
-            ph += f / rate
-            let bend = std.f32.sin(ph * 6.2831853 * 1.41) * 5.0 * std.f32.exp(0.0 - x * 26.0)
-            o[i] += std.f32.sin(ph * 6.2831853 + bend) * 0.8 * std.f32.exp(0.0 - x * 27.0) * std.num.min(1.0, x * 2500.0)
-            i += 1
-        }
-        tone(mut o, rate, 0.0, 0.05, 150.0, 60.0, 0.6, 0.016, 0)
-        wash(mut o, rate, 0.0, 0.03, 7000.0, 3000.0, 1.2, 0.35, 0.0004, 0.006, 2, s)
-        bubble(mut o, rate, 0.045, 900.0 * up, 0.30, 14.0, 0.016)
+        // Cyber-Pulse: pyu, pyu, pyu. A quick jet that drops in pitch; each of the three starts higher.
+        let up = 1.0 + (take % 3).to_f32() * 0.14
+        tone(mut o, rate, 0.0, 0.12, 980.0 * up, 250.0 * up, 0.85, 0.034, 0)
+        tone(mut o, rate, 0.0, 0.06, 160.0, 70.0, 0.6, 0.016, 0)
+        squirt(mut o, rate, 0.0, 0.10, 2300.0 * up, 1000.0, 0.9, 0.003, 0.022, 120.0, s)
+        bubble(mut o, rate, 0.050, 560.0 * up, 0.42, 14.0, 0.018)
         return 0.18
     }
     if gun == 4 {
-        // Dual Sync: tok from the left, tek from the right, a fourth apart, each with its slide clicking back.
-        let f: f32 = if take % 2 == 0 { 1.0 } else { 1.335 }
-        tone(mut o, rate, 0.0, 0.10, 520.0 * f, 110.0 * f, 0.95, 0.024, 3)
-        wash(mut o, rate, 0.0, 0.07, 4200.0 * f, 900.0, 1.4, 0.75, 0.0006, 0.014, 1, s)
-        amp_up(mut o, 0.0, 0.11, rate, 2.0, 6000.0, 0.95)
-        bubble(mut o, rate, 0.016, 430.0 * f, 0.5, 11.0, 0.024)
-        tick(mut o, rate, 0.052, 3300.0 * f, 0.22, s + 2)
-        return 0.22
+        // Dual Sync: plip from one hand, plop from the other.
+        let f: f32 = if take % 2 == 0 { 1.0 } else { 1.4 }
+        pop(mut o, rate, 0.0, 215.0 * f, 1.0, 0.030)
+        tone(mut o, rate, 0.0, 0.09, 170.0, 70.0, 0.7, 0.022, 0)
+        squirt(mut o, rate, 0.004, 0.11, 1300.0 * f, 600.0, 1.1, 0.004, 0.024, 80.0, s)
+        bubble(mut o, rate, 0.055, 480.0 * f, 0.38, 12.0, 0.020)
+        return 0.20
     }
-    // Synth-Wave: a detuned synth stab that dives, a whip crack in front, and a long humming tail.
-    let chord: [f32; 6] = [220.0, 221.9, 329.6, 331.8, 440.0, 443.1]
-    for j in 0..6u64 { tone(mut o, rate, 0.0, 0.42, chord[j] * 2.0, chord[j] * 0.25, 0.26, 0.105, 1) }
-    tone(mut o, rate, 0.0, 0.10, 3800.0, 260.0, 0.7, 0.028, 0)
-    tone(mut o, rate, 0.0, 0.40, 130.0, 38.0, 1.0, 0.10, 0)
-    amp_up(mut o, 0.0, 0.44, rate, 2.1, 4200.0, 1.0)
-    wash(mut o, rate, 0.0, 0.05, 9000.0, 2600.0, 1.0, 0.7, 0.0004, 0.010, 2, s)
-    tone(mut o, rate, 0.05, 0.70, 880.0, 868.0, 0.10, 0.20, 0)
-    tone(mut o, rate, 0.05, 0.70, 659.2, 652.0, 0.08, 0.20, 0)
-    drops(mut o, rate, 0.08, 0.34, 7, 600.0, 2000.0, 0.10, s + 1)
-    0.85
+    // Synth-Wave: FWOOSH. A pressure jet across the whole yard, humming softly, with a trail of bubbles.
+    tone(mut o, rate, 0.0, 0.30, 180.0, 48.0, 1.0, 0.070, 0)
+    squirt(mut o, rate, 0.0, 0.62, 2500.0, 480.0, 1.8, 0.018, 0.17, 45.0, s)
+    tone(mut o, rate, 0.0, 0.50, 620.0, 196.0, 0.42, 0.13, 0)
+    tone(mut o, rate, 0.0, 0.50, 930.0, 294.0, 0.24, 0.11, 0)
+    drops(mut o, rate, 0.12, 0.50, 13, 360.0, 1300.0, 0.20, s + 1)
+    0.80
 }
 
-/// Moving parts of a reload. `kind` is the gun: big ones sound heavier. 0 click, 1 twist, 2 rip, 3 hiss,
-/// 4 slam, 5 tap, 6 pull, 7 snap, 8 crank, 9 open, 10 charged, 11 cloth, 12 slosh.
+/// Moving parts of a reload: rubber, thick plastic and a tank of ink. `kind` is the gun: big ones sound lower.
+/// 0 click, 1 twist, 2 rip, 3 hiss, 4 slam, 5 tap, 6 pull, 7 snap, 8 crank, 9 open, 10 charged, 11 cloth, 12 slosh.
 priv fn part(mut o: [f32], what: u32, gun: u32, rate: f32) -> f32 {
-    let weight: [f32; 6] = [1.0, 0.82, 0.55, 1.18, 1.45, 0.92]
+    let weight: [f32; 6] = [1.0, 0.86, 0.62, 1.14, 1.28, 0.92]
     let w = weight[std.num.min(gun, 5).to_u64()]
     let s = seed_of(what, gun, 77)
     if what == 0 {
-        tick(mut o, rate, 0.0, 2300.0 * w, 0.8, s)
-        tick(mut o, rate, 0.034, 3100.0 * w, 0.5, s + 1)
-        clank(mut o, rate, 0.034, 1500.0 * w, 0.07, 0.03)
-        return 0.18
+        tok(mut o, rate, 0.0, 420.0 * w, 0.8, s)
+        tok(mut o, rate, 0.045, 560.0 * w, 0.6, s + 1)
+        return 0.16
     }
     if what == 1 {
-        // A thread turning: teeth passing, quicker and quicker.
-        let t: f32 = 0.0
-        for j in 0..7u64 {
-            tick(mut o, rate, t, (1500.0 + j.to_f32() * 90.0) * w, 0.45, s + j.to_u32())
-            t += 0.036 - j.to_f32() * 0.0026
+        // A rubber seal turning in its thread: squeak-eak.
+        for j in 0..3u64 {
+            let k = j.to_f32()
+            tone(mut o, rate, k * 0.065, 0.055, (300.0 + 45.0 * k) * w, (390.0 + 60.0 * k) * w, 0.45, 0.05, 0)
+            squirt(mut o, rate, k * 0.065, 0.06, 900.0 * w, 1300.0 * w, 0.6, 0.02, 0.02, 150.0, s + j.to_u32())
         }
-        wash(mut o, rate, 0.0, 0.22, 900.0 * w, 1500.0 * w, 3.0, 0.16, 0.05, 0.08, 1, s)
-        return 0.26
+        return 0.25
     }
     if what == 2 {
-        // The empty tank tears off its seal: a wet pop, air rushing in, the last drops falling out.
-        tone(mut o, rate, 0.0, 0.06, 130.0 * w, 420.0 * w, 0.8, 0.020, 0)
-        bubble(mut o, rate, 0.006, 210.0 * w, 0.75, 20.0, 0.034)
-        wash(mut o, rate, 0.004, 0.17, 700.0 * w, 2600.0 * w, 1.8, 0.55, 0.02, 0.045, 1, s)
-        clank(mut o, rate, 0.0, 720.0 * w, 0.10, 0.05)
-        drops(mut o, rate, 0.07, 0.26, 6, 500.0 * w, 1500.0 * w, 0.18, s + 5)
+        // The empty tank comes off: a big wet cork, then what was left runs out.
+        pop(mut o, rate, 0.0, 135.0 * w, 1.2, 0.036)
+        squirt(mut o, rate, 0.01, 0.20, 600.0 * w, 1500.0 * w, 0.9, 0.03, 0.05, 70.0, s + 1)
+        drops(mut o, rate, 0.09, 0.26, 6, 380.0 * w, 1000.0 * w, 0.26, s + 5)
         return 0.40
     }
     if what == 3 {
-        wash(mut o, rate, 0.0, 0.36, 5200.0 * w, 2400.0 * w, 1.1, 0.7, 0.006, 0.09, 2, s)
-        tone(mut o, rate, 0.0, 0.30, 2100.0 * w, 1500.0 * w, 0.05, 0.10, 0)
+        squirt(mut o, rate, 0.0, 0.36, 1900.0 * w, 900.0 * w, 1.0, 0.02, 0.11, 30.0, s)
+        drops(mut o, rate, 0.06, 0.24, 5, 420.0 * w, 1000.0 * w, 0.18, s + 5)
         return 0.40
     }
     if what == 4 {
-        // A full one goes home: knock, latch, and a tank of ink slapping about inside.
-        thud(mut o, rate, 0.0, 92.0 * w, 1.1, 0.045)
-        clank(mut o, rate, 0.002, 430.0 * w, 0.22, 0.06)
-        tick(mut o, rate, 0.018, 2700.0 * w, 0.7, s)
-        bubble(mut o, rate, 0.050, 165.0 * w, 0.42, 4.0, 0.050)
-        bubble(mut o, rate, 0.135, 215.0 * w, 0.26, 5.0, 0.042)
-        wash(mut o, rate, 0.045, 0.22, 620.0 * w, 300.0 * w, 2.6, 0.30, 0.03, 0.06, 1, s + 2)
-        return 0.42
+        // A full one goes home: plomp, and the ink inside slaps about.
+        thud(mut o, rate, 0.0, 88.0 * w, 1.2, 0.048)
+        tok(mut o, rate, 0.012, 300.0 * w, 0.6, s)
+        bubble(mut o, rate, 0.045, 130.0 * w, 0.75, 5.0, 0.056)
+        bubble(mut o, rate, 0.150, 185.0 * w, 0.48, 6.0, 0.046)
+        squirt(mut o, rate, 0.05, 0.28, 560.0 * w, 320.0 * w, 0.7, 0.05, 0.08, 16.0, s + 2)
+        return 0.44
     }
     if what == 5 {
-        thud(mut o, rate, 0.0, 130.0 * w, 0.9, 0.022)
-        wash(mut o, rate, 0.0, 0.05, 1700.0, 700.0, 1.0, 0.7, 0.0006, 0.010, 1, s)
-        return 0.15
+        thud(mut o, rate, 0.0, 120.0 * w, 1.0, 0.024)
+        bubble(mut o, rate, 0.02, 240.0 * w, 0.3, 8.0, 0.024)
+        return 0.17
     }
     if what == 6 {
-        wash(mut o, rate, 0.0, 0.085, 1300.0 * w, 3000.0 * w, 2.6, 0.7, 0.03, 0.03, 1, s)
-        for j in 0..4u64 { tick(mut o, rate, j.to_f32() * 0.017, (1900.0 + j.to_f32() * 240.0) * w, 0.30, s + j.to_u32()) }
-        tick(mut o, rate, 0.080, 2100.0 * w, 0.8, s + 9)
-        clank(mut o, rate, 0.080, 640.0 * w, 0.12, 0.05)
-        return 0.26
+        // Stretching rubber.
+        tone(mut o, rate, 0.0, 0.12, 170.0 * w, 360.0 * w, 0.7, 0.2, 0)
+        squirt(mut o, rate, 0.0, 0.12, 700.0 * w, 1400.0 * w, 0.6, 0.06, 0.04, 110.0, s)
+        tok(mut o, rate, 0.115, 480.0 * w, 0.7, s + 9)
+        return 0.24
     }
     if what == 7 {
-        wash(mut o, rate, 0.0, 0.03, 3000.0 * w, 1400.0 * w, 2.0, 0.4, 0.012, 0.012, 1, s)
-        thud(mut o, rate, 0.026, 150.0 * w, 0.8, 0.022)
-        tick(mut o, rate, 0.026, 2600.0 * w, 1.0, s + 1)
-        clank(mut o, rate, 0.026, 900.0 * w, 0.24, 0.070)
-        return 0.38
+        // And letting it go.
+        tone(mut o, rate, 0.0, 0.05, 420.0 * w, 170.0 * w, 0.6, 0.03, 0)
+        thud(mut o, rate, 0.030, 130.0 * w, 1.0, 0.026)
+        tok(mut o, rate, 0.030, 520.0 * w, 0.8, s + 1)
+        bubble(mut o, rate, 0.06, 300.0 * w, 0.3, 9.0, 0.024)
+        return 0.26
     }
     if what == 8 {
-        for j in 0..5u64 { tick(mut o, rate, j.to_f32() * 0.028, 1250.0 * w, 0.55, s + j.to_u32()) }
-        wash(mut o, rate, 0.0, 0.16, 500.0, 900.0, 4.0, 0.35, 0.06, 0.06, 1, s)
-        bubble(mut o, rate, 0.12, 140.0 * w, 0.30, 5.0, 0.040)
-        return 0.32
+        // One stroke of the pump.
+        squirt(mut o, rate, 0.0, 0.15, 420.0 * w, 900.0 * w, 0.9, 0.08, 0.05, 40.0, s)
+        glugs(mut o, rate, 0.09, 2, 0.085, 150.0 * w, 0.8)
+        return 0.34
     }
     if what == 9 {
-        wash(mut o, rate, 0.0, 0.06, 900.0, 1700.0, 2.0, 0.4, 0.02, 0.02, 1, s)
-        thud(mut o, rate, 0.050, 118.0 * w, 0.9, 0.035)
-        clank(mut o, rate, 0.050, 520.0 * w, 0.26, 0.11)
-        return 0.60
+        // A hollow lid: bop.
+        pop(mut o, rate, 0.0, 105.0 * w, 1.0, 0.050)
+        tok(mut o, rate, 0.02, 260.0 * w, 0.6, s)
+        return 0.28
     }
     if what == 10 {
-        // The amp is live again: hum swells, tubes glow, one note feeds back.
-        tone(mut o, rate, 0.0, 0.46, 55.0 * w, 110.0 * w, 0.55, 0.60, 1)
-        tone(mut o, rate, 0.0, 0.46, 82.5 * w, 165.0 * w, 0.45, 0.60, 1)
-        amp_up(mut o, 0.0, 0.47, rate, 2.6, 1900.0, 0.55)
-        tone(mut o, rate, 0.12, 0.40, 660.0 * w, 880.0 * w, 0.26, 0.20, 0)
-        tick(mut o, rate, 0.0, 2000.0 * w, 0.5, s)
-        return 0.55
+        // The tank is full: quick glugs climbing, and one clear drop on top.
+        glugs(mut o, rate, 0.0, 5, 0.058, 210.0 * w, 0.7)
+        bar(mut o, rate, 0.29, 660.0 * w, 0.5, 0.07)
+        bubble(mut o, rate, 0.29, 620.0 * w, 0.4, 10.0, 0.026)
+        return 0.60
     }
     if what == 11 {
-        wash(mut o, rate, 0.0, 0.17, 700.0, 1500.0, 0.9, 0.7, 0.06, 0.05, 1, s)
+        squirt(mut o, rate, 0.0, 0.17, 600.0, 1100.0, 0.9, 0.06, 0.05, 30.0, s)
         return 0.2
     }
-    bubble(mut o, rate, 0.0, 180.0 * w, 0.5, 4.0, 0.055)
-    bubble(mut o, rate, 0.09, 250.0 * w, 0.3, 5.0, 0.04)
+    glugs(mut o, rate, 0.0, 2, 0.11, 160.0 * w, 0.7)
     0.35
 }
 
@@ -349,52 +346,50 @@ priv fn splash(mut o: [f32], kind: u32, take: u32, rate: f32) -> f32 {
     let s = seed_of(kind, take, 31)
     let t = 1.0 + (take % 5).to_f32() * 0.07
     if kind == 0 {
-        wash(mut o, rate, 0.0, 0.05, 2700.0 * t, 900.0, 1.3, 0.7, 0.0008, 0.010, 1, s)
-        bubble(mut o, rate, 0.006, 760.0 * t, 0.5, 12.0, 0.017)
-        bubble(mut o, rate, 0.040, 1240.0 * t, 0.2, 15.0, 0.012)
-        return 0.13
+        // Splat, small.
+        wash(mut o, rate, 0.0, 0.07, 2600.0 * t, 700.0, 0.8, 1.5, 0.001, 0.015, 0, s)
+        bubble(mut o, rate, 0.006, 390.0 * t, 0.6, 13.0, 0.022)
+        bubble(mut o, rate, 0.050, 640.0 * t, 0.25, 14.0, 0.016)
+        return 0.16
     }
     if kind == 1 {
-        wash(mut o, rate, 0.0, 0.12, 2000.0 * t, 420.0, 1.0, 0.9, 0.001, 0.022, 0, s)
-        bubble(mut o, rate, 0.010, 340.0 * t, 0.6, 9.0, 0.034)
-        drops(mut o, rate, 0.03, 0.18, 6, 600.0 * t, 1900.0, 0.25, s + 1)
-        return 0.34
+        // Splat, flat-handed.
+        tone(mut o, rate, 0.0, 0.08, 160.0, 70.0, 0.7, 0.020, 0)
+        wash(mut o, rate, 0.0, 0.14, 2600.0 * t, 500.0, 0.8, 1.7, 0.001, 0.030, 0, s)
+        bubble(mut o, rate, 0.014, 250.0 * t, 0.7, 10.0, 0.036)
+        drops(mut o, rate, 0.04, 0.20, 6, 380.0 * t, 1100.0, 0.28, s + 1)
+        return 0.36
     }
     if kind == 2 {
-        tone(mut o, rate, 0.0, 0.12, 170.0, 62.0, 0.9, 0.034, 0)
-        wash(mut o, rate, 0.0, 0.26, 1900.0, 260.0, 0.9, 1.0, 0.002, 0.050, 0, s)
-        bubble(mut o, rate, 0.020, 190.0 * t, 0.6, 7.0, 0.055)
-        drops(mut o, rate, 0.05, 0.36, 12, 350.0, 1500.0, 0.24, s + 1)
-        return 0.60
+        tone(mut o, rate, 0.0, 0.14, 150.0, 55.0, 1.0, 0.040, 0)
+        wash(mut o, rate, 0.0, 0.30, 2600.0, 380.0, 0.8, 1.8, 0.003, 0.060, 0, s)
+        bubble(mut o, rate, 0.020, 165.0 * t, 0.7, 7.0, 0.060)
+        drops(mut o, rate, 0.06, 0.40, 13, 280.0, 1000.0, 0.28, s + 1)
+        return 0.62
     }
     if kind == 3 {
-        tone(mut o, rate, 0.0, 0.40, 120.0, 34.0, 1.2, 0.12, 0)
-        wash(mut o, rate, 0.0, 0.60, 1500.0, 170.0, 0.8, 1.2, 0.004, 0.12, 0, s)
-        amp_up(mut o, 0.0, 0.62, rate, 1.6, 2600.0, 1.0)
-        bubble(mut o, rate, 0.03, 96.0 * t, 0.7, 5.0, 0.12)
-        bubble(mut o, rate, 0.17, 150.0 * t, 0.4, 6.0, 0.07)
-        drops(mut o, rate, 0.08, 0.72, 30, 260.0, 1500.0, 0.22, s + 1)
+        // A whole tank dropped from a height.
+        tone(mut o, rate, 0.0, 0.45, 110.0, 32.0, 1.3, 0.13, 0)
+        wash(mut o, rate, 0.0, 0.70, 2200.0, 260.0, 0.8, 2.2, 0.005, 0.15, 0, s)
+        squirt(mut o, rate, 0.05, 0.60, 900.0, 300.0, 1.0, 0.08, 0.17, 28.0, s + 7)
+        bubble(mut o, rate, 0.03, 82.0 * t, 0.9, 5.5, 0.125)
+        bubble(mut o, rate, 0.19, 130.0 * t, 0.55, 6.0, 0.080)
+        drops(mut o, rate, 0.10, 0.78, 28, 220.0, 950.0, 0.26, s + 1)
         return 1.15
     }
     if kind == 4 {
-        tone(mut o, rate, 0.0, 0.08, 240.0 * t, 85.0, 1.0, 0.020, 0)
-        wash(mut o, rate, 0.0, 0.09, 1300.0, 380.0, 1.6, 1.0, 0.001, 0.018, 1, s)
-        bubble(mut o, rate, 0.012, 260.0 * t, 0.6, 13.0, 0.030)
+        // On somebody: a thick smack.
+        tone(mut o, rate, 0.0, 0.09, 210.0 * t, 75.0, 1.1, 0.024, 0)
+        wash(mut o, rate, 0.0, 0.10, 2100.0, 500.0, 0.8, 1.7, 0.001, 0.022, 0, s)
+        bubble(mut o, rate, 0.012, 215.0 * t, 0.7, 13.0, 0.034)
         return 0.24
     }
-    tone(mut o, rate, 0.0, 0.05, 600.0, 90.0, 0.9, 0.014, 0)
-    tone(mut o, rate, 0.0, 0.30, 150.0, 40.0, 1.1, 0.075, 0)
-    wash(mut o, rate, 0.0, 0.55, 5200.0, 240.0, 0.8, 1.1, 0.001, 0.09, 0, s)
-    amp_up(mut o, 0.0, 0.56, rate, 1.9, 5000.0, 1.0)
-    drops(mut o, rate, 0.05, 0.80, 34, 300.0, 2200.0, 0.24, s + 1)
+    // Popped: a balloon of ink. Pop, whoosh, and it rains.
+    pop(mut o, rate, 0.0, 150.0, 1.3, 0.040)
+    tone(mut o, rate, 0.0, 0.30, 140.0, 38.0, 1.1, 0.080, 0)
+    wash(mut o, rate, 0.012, 0.60, 3400.0, 380.0, 0.8, 2.0, 0.006, 0.11, 0, s)
+    drops(mut o, rate, 0.06, 0.82, 34, 260.0, 1250.0, 0.30, s + 1)
     1.15
-}
-
-/// A power chord on a loud guitar.
-priv fn chord(mut o: [f32], rate: f32, at: f32, len: f32, f: f32, amp: f32, ring: f32, s: u32) {
-    string(mut o, rate, at, len, f, amp, ring, s)
-    string(mut o, rate, at, len, f * 1.4983, amp * 0.8, ring, s + 1)
-    string(mut o, rate, at, len, f * 2.003, amp * 0.6, ring, s + 2)
 }
 
 /// Everything else. 40 wet step, 41 dry step, 42 jump, 43 land, 44 burst mode, 45 press, 46 point at, 47 paid,
@@ -403,171 +398,187 @@ priv fn other(mut o: [f32], id: u32, take: u32, rate: f32) -> f32 {
     let s = seed_of(id, take, 13)
     let t = 1.0 + (take % 4).to_f32() * 0.06
     if id == 40 {
-        wash(mut o, rate, 0.0, 0.07, 900.0 * t, 1900.0, 1.6, 0.6, 0.016, 0.018, 1, s)
-        bubble(mut o, rate, 0.022, 330.0 * t, 0.5, 14.0, 0.020)
-        thud(mut o, rate, 0.0, 85.0, 0.35, 0.018)
-        return 0.16
+        // Squelch.
+        thud(mut o, rate, 0.0, 82.0, 0.5, 0.018)
+        squirt(mut o, rate, 0.0, 0.09, 520.0 * t, 1050.0, 0.9, 0.022, 0.024, 90.0, s)
+        bubble(mut o, rate, 0.026, 250.0 * t, 0.6, 15.0, 0.024)
+        return 0.18
     }
     if id == 41 {
-        thud(mut o, rate, 0.0, 110.0 * t, 0.8, 0.016)
-        wash(mut o, rate, 0.004, 0.05, 2400.0 * t, 1300.0, 1.0, 0.35, 0.004, 0.012, 1, s)
+        // A rubber sole.
+        thud(mut o, rate, 0.0, 100.0 * t, 0.9, 0.018)
+        wash(mut o, rate, 0.004, 0.05, 900.0 * t, 400.0, 0.8, 0.4, 0.004, 0.012, 0, s)
         return 0.12
     }
     if id == 42 {
-        wash(mut o, rate, 0.0, 0.18, 500.0, 1700.0, 1.2, 0.7, 0.05, 0.05, 1, s)
-        bubble(mut o, rate, 0.0, 240.0, 0.4, 10.0, 0.030)
+        // Boing, without the spring.
+        tone(mut o, rate, 0.0, 0.17, 150.0, 430.0, 0.9, 0.085, 0)
+        squirt(mut o, rate, 0.0, 0.16, 500.0, 1200.0, 0.6, 0.03, 0.05, 60.0, s)
         return 0.24
     }
     if id == 43 {
-        thud(mut o, rate, 0.0, 74.0, 1.0, 0.040)
-        wash(mut o, rate, 0.0, 0.16, 1500.0, 320.0, 1.0, 0.7, 0.002, 0.030, 0, s)
-        drops(mut o, rate, 0.03, 0.18, 5, 420.0, 1300.0, 0.22, s + 1)
-        return 0.34
+        thud(mut o, rate, 0.0, 70.0, 1.1, 0.044)
+        wash(mut o, rate, 0.0, 0.18, 1100.0, 240.0, 0.8, 0.9, 0.002, 0.036, 0, s)
+        drops(mut o, rate, 0.03, 0.20, 6, 300.0, 850.0, 0.28, s + 1)
+        return 0.36
     }
     if id == 44 {
-        chord(mut o, rate, 0.0, 1.5, 82.4, 0.9, 0.9975, s)
-        chord(mut o, rate, 0.0, 1.5, 164.8, 0.5, 0.998, s + 7)
-        tone(mut o, rate, 0.0, 0.9, 160.0, 1318.0, 0.5, 1.0, 1)
-        tone(mut o, rate, 0.0, 0.35, 180.0, 45.0, 1.4, 0.10, 0)
-        amp_up(mut o, 0.0, 1.5, rate, 3.6, 3800.0, 0.9)
-        tone(mut o, rate, 0.5, 1.0, 1318.5, 1330.0, 0.14, 0.40, 0)
-        return 1.6
+        // Burst mode: everything starts to boil, a run up the bars, then the lid comes off.
+        glugs(mut o, rate, 0.0, 9, 0.062, 120.0, 0.7)
+        let run: [f32; 6] = [220.0, 277.2, 329.6, 440.0, 554.4, 659.3]
+        for j in 0..6u64 { bar(mut o, rate, 0.08 + j.to_f32() * 0.075, run[j], 0.45, 0.10) }
+        squirt(mut o, rate, 0.0, 0.56, 400.0, 1900.0, 1.0, 0.50, 0.04, 40.0, s)
+        pop(mut o, rate, 0.55, 110.0, 1.4, 0.055)
+        tone(mut o, rate, 0.55, 0.40, 130.0, 36.0, 1.3, 0.12, 0)
+        wash(mut o, rate, 0.555, 0.60, 1900.0, 200.0, 0.8, 1.2, 0.006, 0.13, 0, s + 2)
+        drops(mut o, rate, 0.62, 0.70, 22, 280.0, 1200.0, 0.28, s + 3)
+        return 1.4
     }
     if id == 45 {
-        tick(mut o, rate, 0.0, 1700.0, 0.8, s)
-        bubble(mut o, rate, 0.012, 420.0, 0.45, 16.0, 0.020)
+        // Plip.
+        bubble(mut o, rate, 0.0, 420.0, 0.9, 16.0, 0.024)
+        tok(mut o, rate, 0.0, 330.0, 0.3, s)
         return 0.14
     }
     if id == 46 {
-        tick(mut o, rate, 0.0, 3400.0, 0.6, s)
-        return 0.05
+        bubble(mut o, rate, 0.0, 620.0, 0.7, 16.0, 0.012)
+        return 0.07
     }
     if id == 47 {
-        for j in 0..4u64 { clank(mut o, rate, j.to_f32() * 0.055, 1900.0 + j.to_f32() * 260.0, 0.16, 0.08) }
-        chord(mut o, rate, 0.20, 0.8, 164.8, 0.35, 0.996, s)
-        amp_up(mut o, 0.20, 1.0, rate, 3.2, 3600.0, 0.55)
-        return 1.05
+        let run: [f32; 4] = [440.0, 554.4, 659.3, 880.0]
+        for j in 0..4u64 {
+            bar(mut o, rate, j.to_f32() * 0.075, run[j], 0.6, 0.11)
+            bubble(mut o, rate, j.to_f32() * 0.075, run[j] * 0.7, 0.35, 12.0, 0.022)
+        }
+        return 0.80
     }
     if id == 48 {
-        tick(mut o, rate, 0.0, 2100.0, 1.0, s)
-        tone(mut o, rate, 0.0, 0.08, 1180.0, 1120.0, 0.55, 0.018, 0)
-        return 0.12
-    }
-    if id == 49 {
-        chord(mut o, rate, 0.0, 0.9, 110.0, 0.9, 0.9965, s)
-        tone(mut o, rate, 0.0, 0.25, 170.0, 44.0, 1.2, 0.08, 0)
-        amp_up(mut o, 0.0, 0.9, rate, 3.6, 4000.0, 0.8)
-        wash(mut o, rate, 0.0, 0.95, 7200.0, 5200.0, 0.8, 0.28, 0.001, 0.26, 2, s)
-        return 1.0
-    }
-    if id == 50 || id == 51 {
-        let up: [f32; 5] = [110.0, 130.81, 146.83, 164.81, 220.0]
-        let down: [f32; 5] = [146.83, 130.81, 123.47, 110.0, 82.41]
-        let at: [f32; 5] = [0.0, 0.20, 0.40, 0.50, 0.70]
-        for j in 0..5u64 {
-            let f = if id == 50 { up[j] } else { down[j] }
-            let slow: f32 = if id == 50 { 1.0 } else { 1.5 }
-            chord(mut o, rate, at[j] * slow, if j == 4 { 1.4 } else { 0.24 }, f, 0.8, if j == 4 { 0.9978 } else { 0.993 }, s + j.to_u32() * 3)
-            tone(mut o, rate, at[j] * slow, 0.16, 160.0, 46.0, 1.1, 0.05, 0)
-        }
-        amp_up(mut o, 0.0, 2.6, rate, 3.2, 3800.0, 0.8)
-        if id == 50 { wash(mut o, rate, 0.70, 1.2, 7000.0, 5000.0, 0.8, 0.22, 0.001, 0.35, 2, s) }
-        return if id == 50 { 2.15 } else { 2.5 }
-    }
-    if id == 52 {
-        tick(mut o, rate, 0.0, 1900.0, 0.8, s)
-        wash(mut o, rate, 0.006, 0.09, 3000.0, 1500.0, 1.0, 0.18, 0.004, 0.03, 1, s)
-        return 0.12
-    }
-    if id == 53 {
-        wash(mut o, rate, 0.0, 0.13, 800.0, 1900.0, 0.9, 0.6, 0.05, 0.03, 1, s)
-        tick(mut o, rate, 0.11, 2200.0, 0.8, s + 1)
-        clank(mut o, rate, 0.11, 700.0, 0.14, 0.05)
-        bubble(mut o, rate, 0.15, 230.0, 0.25, 5.0, 0.04)
+        bar(mut o, rate, 0.0, 330.0, 0.9, 0.060)
+        bubble(mut o, rate, 0.0, 240.0, 0.5, 12.0, 0.028)
         return 0.32
     }
+    if id == 49 {
+        bar(mut o, rate, 0.0, 440.0, 0.7, 0.14)
+        bar(mut o, rate, 0.0, 659.3, 0.55, 0.14)
+        pop(mut o, rate, 0.0, 140.0, 1.0, 0.045)
+        wash(mut o, rate, 0.0, 0.40, 1800.0, 260.0, 0.8, 0.8, 0.004, 0.08, 0, s)
+        drops(mut o, rate, 0.08, 0.50, 14, 300.0, 1200.0, 0.22, s + 1)
+        return 0.85
+    }
+    if id == 50 || id == 51 {
+        let up: [f32; 7] = [329.6, 440.0, 554.4, 659.3, 554.4, 659.3, 880.0]
+        let ua: [f32; 7] = [0.0, 0.14, 0.28, 0.42, 0.63, 0.77, 0.91]
+        let down: [f32; 7] = [440.0, 415.3, 392.0, 349.2, 329.6, 261.6, 220.0]
+        let da: [f32; 7] = [0.0, 0.24, 0.48, 0.72, 1.0, 1.28, 1.60]
+        let won = id == 50
+        for j in 0..7u64 {
+            let f = if won { up[j] } else { down[j] }
+            let at = if won { ua[j] } else { da[j] }
+            bar(mut o, rate, at, f, 0.8, if j == 6 { 0.28 } else { 0.12 })
+            bar(mut o, rate, at, f * 0.5, 0.5, if j == 6 { 0.28 } else { 0.12 })
+            bubble(mut o, rate, at, f * 0.6, 0.3, if won { 11.0 } else { 3.0 }, 0.030)
+        }
+        if won {
+            wash(mut o, rate, 0.91, 0.55, 1900.0, 260.0, 0.8, 0.7, 0.005, 0.12, 0, s)
+            drops(mut o, rate, 0.95, 0.85, 26, 320.0, 1300.0, 0.22, s + 1)
+            return 2.1
+        }
+        // A drain, emptying.
+        glugs(mut o, rate, 1.72, 6, 0.10, 150.0, 0.4)
+        return 2.6
+    }
+    if id == 52 {
+        // Nothing left but froth.
+        squirt(mut o, rate, 0.0, 0.13, 1100.0, 600.0, 0.8, 0.01, 0.04, 45.0, s)
+        bubble(mut o, rate, 0.03, 300.0, 0.4, 4.0, 0.018)
+        bubble(mut o, rate, 0.08, 240.0, 0.3, 4.0, 0.018)
+        return 0.17
+    }
+    if id == 53 {
+        squirt(mut o, rate, 0.0, 0.12, 500.0, 1000.0, 0.7, 0.05, 0.03, 40.0, s)
+        thud(mut o, rate, 0.10, 125.0, 0.8, 0.026)
+        tok(mut o, rate, 0.10, 380.0, 0.6, s + 1)
+        bubble(mut o, rate, 0.14, 190.0, 0.5, 6.0, 0.044)
+        return 0.36
+    }
     if id == 54 {
-        tick(mut o, rate, 0.0, 4200.0, 0.7, s)
-        bubble(mut o, rate, 0.004, 1150.0 * t, 0.6, 9.0, 0.016)
-        return 0.10
+        // You hit them: a bright little drop.
+        bubble(mut o, rate, 0.0, 700.0 * t, 1.0, 11.0, 0.020)
+        bubble(mut o, rate, 0.028, 1000.0 * t, 0.5, 10.0, 0.015)
+        return 0.13
     }
     if id == 55 {
-        chord(mut o, rate, 0.0, 0.16, 164.8, 0.6, 0.985, s)
-        chord(mut o, rate, 0.14, 0.7, 246.9, 0.6, 0.996, s + 5)
-        amp_up(mut o, 0.0, 0.85, rate, 3.0, 4200.0, 0.8)
-        return 0.9
+        bar(mut o, rate, 0.0, 554.4, 0.7, 0.10)
+        bar(mut o, rate, 0.11, 880.0, 0.7, 0.18)
+        glugs(mut o, rate, 0.0, 4, 0.05, 260.0, 0.4)
+        return 0.85
     }
-    tick(mut o, rate, 0.0, 1500.0, 0.9, s)
-    tone(mut o, rate, 0.0, 0.10, 330.0, 320.0, 0.5, 0.030, 2)
-    amp_up(mut o, 0.0, 0.11, rate, 2.0, 3000.0, 0.9)
-    0.13
+    bar(mut o, rate, 0.0, 440.0, 0.9, 0.045)
+    0.24
 }
 
-/// Eight bars that loop: live drums, a dirty bass and guitar, and a neon synth line on top in the second half.
+/// Eight bars that loop: a slow bouncing beat, a round bass, wooden bars and bubbles for percussion.
 priv fn band(mut o: [f32], rate: f32) -> f32 {
-    let beat: f32 = 60.0 / 148.0
+    let beat: f32 = 60.0 / 150.0
     let total = beat * 32.0
-    // E G D A, twice
-    let root: [f32; 8] = [82.41, 82.41, 98.0, 98.0, 73.42, 73.42, 110.0, 110.0]
-    for i in 0..64u64 {
-        let at = i.to_f32() * beat * 0.5
-        let f = root[i / 8 % 8 / 1]
-        let hard = i % 8 == 0 || i % 8 == 3 || i % 8 == 6
-        string(mut o, rate, at, beat * (if hard { 0.49 } else { 0.30 }), f, if hard { 0.75 } else { 0.5 }, if hard { 0.994 } else { 0.972 }, seed_of(i.to_u32(), 1, 3))
-        string(mut o, rate, at, beat * (if hard { 0.49 } else { 0.30 }), f * 1.4983, if hard { 0.6 } else { 0.38 }, if hard { 0.994 } else { 0.970 }, seed_of(i.to_u32(), 2, 3))
-    }
-    amp_up(mut o, 0.0, total, rate, 3.0, 3000.0, 0.42)
-    for i in 0..64u64 {
-        let at = i.to_f32() * beat * 0.5
-        tone(mut o, rate, at, beat * 0.46, root[i / 8 % 8] * 0.5, root[i / 8 % 8] * 0.5, 0.30, 0.16, 3)
-        // Hats
-        wash(mut o, rate, at, if i % 4 == 2 { 0.12 } else { 0.05 }, 9000.0, 7600.0, 0.8, if i % 2 == 0 { 0.13 } else { 0.08 }, 0.0005, if i % 4 == 2 { 0.035 } else { 0.011 }, 2, seed_of(i.to_u32(), 4, 3))
-    }
-    for b in 0..32u64 {
-        let at = b.to_f32() * beat
-        if b % 2 == 0 {
-            tone(mut o, rate, at, 0.22, 170.0, 46.0, 0.95, 0.070, 0)
-            tick(mut o, rate, at, 1800.0, 0.25, 5)
-            if b % 4 == 2 { tone(mut o, rate, at + beat * 0.5, 0.20, 160.0, 46.0, 0.75, 0.060, 0) }
-        } else {
-            tone(mut o, rate, at, 0.12, 260.0, 170.0, 0.45, 0.034, 0)
-            wash(mut o, rate, at, 0.20, 3800.0, 1500.0, 0.8, 0.55, 0.0008, 0.050, 1, seed_of(b.to_u32(), 6, 3))
+    // Am7, Fmaj7, C, G: two bars of four quick beats each, felt as one slow bar.
+    let root: [f32; 4] = [55.0, 43.65, 65.41, 49.0]
+    let tones: [f32; 16] = [440.0, 523.3, 659.3, 784.0, 440.0, 523.3, 698.5, 659.3, 392.0, 523.3, 659.3, 784.0, 392.0, 493.9, 587.3, 784.0]
+    for c in 0..4u64 {
+        let at = c.to_f32() * beat * 8.0
+        let r = root[c]
+        // Kick and a wet clap, half time
+        let kick: [f32; 4] = [0.0, 1.5, 5.0, 6.5]
+        for j in 0..4u64 {
+            tone(mut o, rate, at + kick[j] * beat, 0.24, 130.0, 44.0, 1.0, 0.075, 0)
+            wash(mut o, rate, at + kick[j] * beat, 0.02, 700.0, 400.0, 0.8, 0.2, 0.001, 0.005, 0, 5)
         }
-        if b % 16 == 0 { wash(mut o, rate, at, 1.4, 6200.0, 4600.0, 0.7, 0.20, 0.001, 0.38, 2, seed_of(b.to_u32(), 7, 3)) }
-        if b % 16 == 15 {
-            for j in 0..4u64 { tone(mut o, rate, at + j.to_f32() * beat * 0.25, 0.12, 300.0 - j.to_f32() * 45.0, 110.0 - j.to_f32() * 12.0, 0.45, 0.040, 0) }
+        for j in 0..2u64 {
+            let q = at + (if j == 0 { 2.0 } else { 6.0 }) * beat
+            wash(mut o, rate, q, 0.16, 1700.0, 600.0, 0.9, 0.75, 0.002, 0.036, 1, seed_of((c * 2 + j).to_u32(), 6, 3))
+            bubble(mut o, rate, q + 0.012, 230.0, 0.40, 10.0, 0.034)
         }
-    }
-    // Neon line
-    let line: [f32; 16] = [659.3, 0.0, 784.0, 740.0, 0.0, 587.3, 659.3, 0.0, 493.9, 0.0, 587.3, 659.3, 0.0, 440.0, 493.9, 0.0]
-    for i in 0..32u64 {
-        let f = line[i % 16]
-        if f > 0.0 {
-            let at = 16.0 * beat + i.to_f32() * beat * 0.5
-            tone(mut o, rate, at, beat * 0.62, f, f, 0.070, 0.16, 1)
-            tone(mut o, rate, at, beat * 0.62, f * 1.007, f * 1.007, 0.070, 0.16, 1)
-            tone(mut o, rate, at + beat * 0.75, beat * 0.5, f, f, 0.028, 0.12, 1)
+        // Bass: bounces to the octave
+        let when: [f32; 6] = [0.0, 1.0, 1.5, 3.5, 4.5, 5.5]
+        let step: [f32; 6] = [1.0, 2.0, 1.0, 1.5, 2.0, 1.0]
+        for j in 0..6u64 {
+            let f = r * step[j]
+            tone(mut o, rate, at + when[j] * beat, beat * 0.95, f * 2.06, f * 2.0, 0.50, 0.17, 0)
+            tone(mut o, rate, at + when[j] * beat, beat * 0.95, f, f, 0.42, 0.22, 3)
         }
+        // Bars: a skipping figure, different in the second half
+        let play: [u32; 16] = [1, 0, 0, 2, 0, 3, 0, 0, 4, 0, 3, 0, 2, 0, 0, 0]
+        let turn: [u32; 16] = [3, 0, 2, 0, 0, 4, 0, 3, 0, 0, 2, 0, 1, 0, 2, 0]
+        for j in 0..16u64 {
+            let k = if c % 2 == 0 { play[j] } else { turn[j] }
+            if k > 0 {
+                let f = tones[c * 4 + k.to_u64() - 1]
+                bar(mut o, rate, at + j.to_f32() * beat * 0.5, f, 0.44, 0.095)
+                bar(mut o, rate, at + j.to_f32() * beat * 0.5 + beat * 0.75, f, 0.13, 0.070)
+            }
+        }
+        // Shaker and drips
+        for j in 0..16u64 { wash(mut o, rate, at + j.to_f32() * beat * 0.5, 0.05, 2600.0, 2200.0, 0.8, if j % 2 == 1 { 0.13 } else { 0.06 }, 0.012, 0.012, 1, seed_of((c * 16 + j).to_u32(), 4, 3)) }
+        let drip: [f32; 5] = [0.75, 2.75, 3.25, 4.75, 7.25]
+        for j in 0..5u64 { bubble(mut o, rate, at + drip[j] * beat, 330.0 + 90.0 * ((j * 3 + c) % 5).to_f32(), 0.17, 12.0, 0.026) }
     }
     total
 }
 
-/// The yard's own echo: concrete walls close by, then a short dark tail.
+/// The yard after a splash: one soft, dark wash of echo. No separate bounces, because those ring.
 priv fn echo(mut o: [f32], rate: f32, take: u32) -> f32 {
     let r = seed_of(take, 9, 9)
-    let wall: [f32; 6] = [0.013, 0.021, 0.034, 0.047, 0.066, 0.091]
-    let n = cap(o, 0.75 * rate)
+    let n = cap(o, 0.5 * rate)
     let lo: f32 = 0.0
+    let l2: f32 = 0.0
     for i in 0..n {
         let t = i.to_f32() / rate
-        lo += (hiss(mut r) - lo) * (0.55 - 0.45 * std.num.min(1.0, t * 2.2))
-        o[i] = lo * 0.30 * std.f32.exp(0.0 - t * 8.5) * std.num.min(1.0, t * 40.0)
+        let a = 0.22 - 0.16 * std.num.min(1.0, t * 3.0)
+        lo += (hiss(mut r) - lo) * a
+        l2 += (lo - l2) * a
+        o[i] = l2 * std.f32.exp(0.0 - t * 11.0) * std.num.min(1.0, t * 60.0)
     }
-    for j in 0..6u64 {
-        let i = cap(o, wall[j] * rate * (1.0 + take.to_f32() * 0.17))
-        if i < o.len() { o[i] += 0.55 / (1.0 + j.to_f32() * 0.7) }
-    }
-    0.75
+    0.5
 }
 
 /// Fills `out` with one sound. Ids: 0 shot, 10 to 22 reload parts, 30 splash, 40 to 56 the rest, 60 the band, 61 the echo.
@@ -583,7 +594,13 @@ pub fn sound(mut o: [f32], id: u32, kind: u32, take: u32, rate: f32) -> u32 {
         }
     }
     let n = cap(o, len * rate)
-    if id != 61 { finish(mut o, n, 0.92) }
+    if id != 61 {
+        soften(mut o, n, rate, if id == 60 { 6500.0 } else { 6800.0 }, if id == 60 { 1.6 } else { 2.2 })
+        finish(mut o, n, 0.92)
+        // The last few hundredths fade, so nothing ends in a click.
+        let fade = std.num.min(n, (0.012 * rate).to_u64())
+        for i in 0..fade { o[n - 1 - i] *= i.to_f32() / fade.to_f32() }
+    }
     n.to_u32()
 }
 

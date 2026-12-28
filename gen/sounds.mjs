@@ -1,0 +1,3 @@
+import fs from 'fs';const [,,w,out]=process.argv;const {instance}=await WebAssembly.instantiate(fs.readFileSync(w),{});const E=instance.exports;E.__wasm_call_ctors?.();const N=24000*14,P=E.blood_alloc(N*4,16)>>>0;const L=[];
+for(let g=0;g<6;g++)L.push(['shot'+g,0,g,0]);for(let p=0;p<11;p++)L.push(['part'+p,10+p,0,0]);for(let k=0;k<6;k++)L.push(['splash'+k,30,k,0]);for(const i of [40,41,42,43,44,45,47,48,49,50,51,52,53,54,55,56,61])L.push(['id'+i,i,0,0]);L.push(['band',60,0,0]);
+fs.mkdirSync(out,{recursive:true});for(const [n,i,k,t] of L){const hz=i===60?24000:32000,c=E.ink_sound(P,N,i,k,t,hz);fs.writeFileSync(`${out}/${n}.f32`,Buffer.from(new Float32Array(E.memory.buffer,P,c).slice().buffer))}
