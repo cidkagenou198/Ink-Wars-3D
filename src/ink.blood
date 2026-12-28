@@ -1,0 +1,535 @@
+/// Ink battle: match rules, players, shots and the computer player.
+///
+/// The host owns every buffer and passes it in. `g` holds the match:
+///   g[0] seconds left, g[1] and g[2] share of the floor, g[3] steps so far
+///   players at 16 + 24k, shots at 80 + 8i (x y z vx vy vz radius owner), domes at 340 + 3i
+/// `s` holds the random state, then counters the host reads to play sounds.
+namespace ink
+
+pub const PL: u64 = 16
+pub const PS: u64 = 24
+pub const SH: u64 = 80
+pub const SHOTS: u64 = 32
+pub const DM: u64 = 340
+pub const DOMES: u64 = 5
+
+pub const X: u64 = 0
+pub const Z: u64 = 1
+pub const VX: u64 = 2
+pub const VZ: u64 = 3
+pub const DX: u64 = 4
+pub const DZ: u64 = 5
+pub const INK: u64 = 6
+pub const HP: u64 = 7
+pub const GONE: u64 = 8
+pub const SAFE: u64 = 9
+pub const CD: u64 = 10
+pub const DRY: u64 = 11
+pub const POPS: u64 = 12
+pub const TX: u64 = 13
+pub const TZ: u64 = 14
+pub const THINK: u64 = 15
+pub const ON: u64 = 16
+pub const FLASH: u64 = 17
+pub const BCD: u64 = 18
+
+pub const BODY: f32 = 5.0
+pub const GRAVITY: f32 = 0.05
+
+@overflow(wrap)
+priv fn rnd(mut s: [u32]) -> f32 {
+    let x = s[0]
+    x ^= x << 13
+    x ^= x >> 17
+    x ^= x << 5
+    s[0] = x
+    (x >> 8).to_f32() / 16777216.0
+}
+
+@overflow(wrap)
+priv fn count(mut s: [u32], i: u64) { s[i] += 1 }
+
+priv fn clamp(x: f32, lo: f32, hi: f32) -> f32 { if x < lo { lo } else { if x > hi { hi } else { x } } }
+
+/// Paints a splat: lays `side`'s ink, wipes the other colour and shoves the flow outwards.
+priv fn splat(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], m: [f32], nx: u64, ny: u64,
+    x: f32, z: f32, r: f32, vx: f32, vz: f32, side: f32, amount: f32, push: f32) {
+    let x0 = clamp(x - r, 1.0, nx.to_f32() - 2.0).to_u64()
+    let x1 = clamp(x + r + 1.0, 1.0, nx.to_f32() - 2.0).to_u64()
+    let y1 = clamp(z + r + 1.0, 1.0, ny.to_f32() - 2.0).to_u64()
+    let y = clamp(z - r, 1.0, ny.to_f32() - 2.0).to_u64()
+    while y <= y1 {
+        let i0 = x0
+        while i0 <= x1 {
+            let i = y * nx + i0
+            let dx = i0.to_f32() - x
+            let dz = y.to_f32() - z
+            let q = (dx * dx + dz * dz) / (r * r)
+            if q < 1.0 && m[i] > 0.5 {
+                let w = 1.0 - q * q
+                u[i] += (vx + dx / r * push) * w
+                v[i] += (vz + dz / r * push) * w
+                if amount > 0.0 {
+                    if side < 0.5 {
+                        a[i] += amount * w
+                        b[i] *= 1.0 - 0.8 * w
+                    } else {
+                        b[i] += amount * w
+                        a[i] *= 1.0 - 0.8 * w
+                    }
+                }
+            }
+            i0 += 1
+        }
+        y += 1
+    }
+}
+
+priv fn fire(mut g: [f32], x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, r: f32, side: f32) {
+    let i: u64 = 0
+    while i < SHOTS {
+        let o = SH + i * 8
+        if g[o + 6] <= 0.0 {
+            g[o] = x
+            g[o + 1] = y
+            g[o + 2] = z
+            g[o + 3] = vx
+            g[o + 4] = vy
+            g[o + 5] = vz
+            g[o + 6] = r
+            g[o + 7] = side
+            return
+        }
+        i += 1
+    }
+}
+
+priv fn spawn(mut g: [f32], k: u64, nx: u64, ny: u64) {
+    let o = PL + k * PS
+    let w = nx.to_f32()
+    let h = ny.to_f32()
+    let along: f32 = if k == 0 { 0.9 } else { 0.1 }
+    if ny > nx {
+        g[o + X] = w * 0.5
+        g[o + Z] = h * along
+        g[o + DX] = 0.0
+        g[o + DZ] = if k == 0 { -1.0 } else { 1.0 }
+    } else {
+        g[o + X] = w * (1.0 - along)
+        g[o + Z] = h * 0.5
+        g[o + DX] = if k == 0 { 1.0 } else { -1.0 }
+        g[o + DZ] = 0.0
+    }
+    g[o + VX] = 0.0
+    g[o + VZ] = 0.0
+    g[o + INK] = 1.0
+    g[o + HP] = 4.0
+    g[o + GONE] = 0.0
+    g[o + SAFE] = 90.0
+    g[o + DRY] = 0.0
+    g[o + THINK] = 0.0
+    g[o + FLASH] = 0.0
+}
+
+priv fn dome(mut g: [f32], i: u64, x: f32, z: f32, r: f32) {
+    g[DM + i * 3] = x
+    g[DM + i * 3 + 1] = z
+    g[DM + i * 3 + 2] = r
+}
+
+/// Starts a match on a clean floor.
+pub fn new_match(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32],
+    mut m: [f32], nx32: u32, ny32: u32, seconds: f32, seed: u32) {
+    let nx = nx32.to_u64()
+    let ny = ny32.to_u64()
+    let i: u64 = 0
+    while i < g.len() {
+        g[i] = 0.0
+        i += 1
+    }
+    i = 0
+    while i < s.len() {
+        s[i] = 0
+        i += 1
+    }
+    s[0] = seed | 1
+    g[0] = seconds
+    let w = nx.to_f32()
+    let h = ny.to_f32()
+    dome(mut g, 0, w * 0.5, h * 0.5, 11.0)
+    dome(mut g, 1, w * 0.27, h * 0.29, 8.0)
+    dome(mut g, 2, w * 0.73, h * 0.71, 8.0)
+    dome(mut g, 3, w * 0.76, h * 0.27, 6.0)
+    dome(mut g, 4, w * 0.24, h * 0.73, 6.0)
+    let y: u64 = 0
+    while y < ny {
+        let x: u64 = 0
+        while x < nx {
+            let c = y * nx + x
+            u[c] = 0.0
+            v[c] = 0.0
+            p[c] = 0.0
+            a[c] = 0.0
+            b[c] = 0.0
+            let open: f32 = if x == 0 || y == 0 || x == nx - 1 || y == ny - 1 { 0.0 } else { 1.0 }
+            let k: u64 = 0
+            while k < DOMES {
+                let dx = x.to_f32() - g[DM + k * 3]
+                let dz = y.to_f32() - g[DM + k * 3 + 1]
+                let r = g[DM + k * 3 + 2]
+                if dx * dx + dz * dz < r * r { open = 0.0 }
+                k += 1
+            }
+            m[c] = open
+            x += 1
+        }
+        y += 1
+    }
+    let k: u64 = 0
+    while k < 2 {
+        spawn(mut g, k, nx, ny)
+        let o = PL + k * PS
+        splat(mut u, mut v, mut a, mut b, m, nx, ny, g[o + X], g[o + Z], 13.0, 0.0, 0.0, k.to_f32(), 0.9, 0.05)
+        k += 1
+    }
+}
+
+/// How much `side` wants to paint around a cell: rival ink first, then bare floor.
+priv fn want(a: [f32], b: [f32], m: [f32], nx: u64, ny: u64, x: f32, z: f32, side: u64) -> f32 {
+    let score: f32 = 0.0
+    let j: u64 = 0
+    while j < 9 {
+        let px = clamp(x + ((j % 3).to_f32() - 1.0) * 9.0, 1.0, nx.to_f32() - 2.0).to_u64()
+        let pz = clamp(z + ((j / 3).to_f32() - 1.0) * 9.0, 1.0, ny.to_f32() - 2.0).to_u64()
+        let i = pz * nx + px
+        let own = if side == 0 { a[i] } else { b[i] }
+        let foe = if side == 0 { b[i] } else { a[i] }
+        if m[i] > 0.5 {
+            if foe > 0.4 && foe > own { score += 1.4 } else { if own < 0.4 { score += 1.0 } }
+        }
+        j += 1
+    }
+    score
+}
+
+/// The computer player. Returns the stick (x, z) and whether to throw a wave.
+priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], m: [f32], nx: u64, ny: u64, k: u64, level: f32) -> (f32, f32, bool) {
+    let o = PL + k * PS
+    let q = PL + (1 - k) * PS
+    let x = g[o + X]
+    let z = g[o + Z]
+    let ex = g[q + X] - x
+    let ez = g[q + Z] - z
+    let foe = std.f32.sqrt(ex * ex + ez * ez) + 0.01
+    let tx = g[o + TX] - x
+    let tz = g[o + TZ] - z
+    g[o + THINK] -= 1.0
+    if g[o + THINK] <= 0.0 || tx * tx + tz * tz < 40.0 {
+        g[o + THINK] = 95.0 - level * 20.0 + rnd(mut s) * 40.0
+        let best: f32 = -1000.0
+        let tries: u64 = if level < 1.5 { 2 } else { if level < 2.5 { 9 } else { 18 } }
+        let j: u64 = 0
+        while j < tries {
+            let cx = 8.0 + rnd(mut s) * (nx.to_f32() - 16.0)
+            let cz = 8.0 + rnd(mut s) * (ny.to_f32() - 16.0)
+            let far = std.f32.sqrt((cx - x) * (cx - x) + (cz - z) * (cz - z))
+            let need = want(a, b, m, nx, ny, cx, cz, k)
+            let score = (if g[o + DRY] > 0.5 { 11.0 - need } else { need }) * 9.0 - far * 0.45
+            if score > best && far > 12.0 {
+                best = score
+                g[o + TX] = cx
+                g[o + TZ] = cz
+            }
+            j += 1
+        }
+        let hunt: f32 = level * 0.14
+        if level > 1.5 && foe < 60.0 && g[q + GONE] <= 0.0 && rnd(mut s) < hunt {
+            g[o + TX] = g[q + X]
+            g[o + TZ] = g[q + Z]
+            g[o + THINK] = 35.0
+        }
+        tx = g[o + TX] - x
+        tz = g[o + TZ] - z
+    }
+    if g[o + DRY] > 0.5 && g[o + ON] > 0.5 { return (0.0, 0.0, false) }
+    let d = std.f32.sqrt(tx * tx + tz * tz) + 0.01
+    let mx = tx / d
+    let mz = tz / d
+    let i: u64 = 0
+    while i < DOMES {
+        let ax = x - g[DM + i * 3]
+        let az = z - g[DM + i * 3 + 1]
+        let l = std.f32.sqrt(ax * ax + az * az) + 0.01
+        let gap = l - g[DM + i * 3 + 2] - BODY
+        if gap < 10.0 && ax * mx + az * mz < 0.0 {
+            let f = (10.0 - gap) * 0.11
+            let turn: f32 = if ax * mz - az * mx > 0.0 { -1.0 } else { 1.0 }
+            mx += (ax / l * 0.5 - az / l * turn) * f
+            mz += (az / l * 0.5 + ax / l * turn) * f
+        }
+        i += 1
+    }
+    let n = std.f32.sqrt(mx * mx + mz * mz) + 0.01
+    let facing = (g[o + DX] * ex + g[o + DZ] * ez) / foe
+    let wave = g[o + INK] > 0.72 && foe < 52.0 && facing > 0.8 && rnd(mut s) < 0.02 * level
+    let speed: f32 = if level < 1.5 { 0.5 } else { if level < 2.5 { 0.8 } else { 1.0 } }
+    (mx / n * speed, mz / n * speed, wave)
+}
+
+/// One sixtieth of a second. `inp` is (x, z, wave, level) for each player; level 0 is a person.
+pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32],
+    mut t: [f32], mut w: [f32], m: [f32], nx32: u32, ny32: u32) {
+    let nx = nx32.to_u64()
+    let ny = ny32.to_u64()
+    let live = g[0] > 0.0
+    if live {
+        g[0] -= 1.0 / 60.0
+        if g[0] < 0.0 { g[0] = 0.0 }
+    }
+    let k: u64 = 0
+    while k < 2 {
+        let o = PL + k * PS
+        let side: f32 = k.to_f32()
+        if g[o + GONE] > 0.0 {
+            g[o + GONE] -= 1.0
+            if g[o + GONE] <= 0.0 {
+                spawn(mut g, k, nx, ny)
+                splat(mut u, mut v, mut a, mut b, m, nx, ny, g[o + X], g[o + Z], 13.0, 0.0, 0.0, side, 0.9, 0.3)
+            }
+        } else {
+            let mx = inp[k * 4]
+            let mz = inp[k * 4 + 1]
+            let wave = inp[k * 4 + 2] > 0.5
+            if inp[k * 4 + 3] > 0.5 {
+                let (bx, bz, bw) = think(mut g, mut s, a, b, m, nx, ny, k, inp[k * 4 + 3])
+                mx = bx
+                mz = bz
+                wave = bw
+            }
+            if !live {
+                mx = 0.0
+                mz = 0.0
+                wave = false
+            }
+            let x = g[o + X]
+            let z = g[o + Z]
+            let c = clamp(z, 0.0, ny.to_f32() - 1.0).to_u64() * nx + clamp(x, 0.0, nx.to_f32() - 1.0).to_u64()
+            let own = if k == 0 { a[c] } else { b[c] }
+            let foe = if k == 0 { b[c] } else { a[c] }
+            let on: f32 = if own > 0.35 && own > foe { 1.0 } else { if foe > 0.35 { -1.0 } else { 0.0 } }
+            g[o + ON] = on
+            let mag = std.f32.sqrt(mx * mx + mz * mz)
+            let top: f32 = if on > 0.5 { 1.02 } else { if on < -0.5 { 0.5 } else { 0.74 } }
+            g[o + VX] += (mx * top + u[c] * 0.12 - g[o + VX]) * 0.16
+            g[o + VZ] += (mz * top + v[c] * 0.12 - g[o + VZ]) * 0.16
+            if mag > 0.1 {
+                let dx = g[o + DX] + (mx / mag - g[o + DX]) * 0.24
+                let dz = g[o + DZ] + (mz / mag - g[o + DZ]) * 0.24
+                let l = std.f32.sqrt(dx * dx + dz * dz)
+                if l > 0.05 {
+                    g[o + DX] = dx / l
+                    g[o + DZ] = dz / l
+                } else {
+                    g[o + DX] = mx / mag
+                    g[o + DZ] = mz / mag
+                }
+            }
+            let px = clamp(x + g[o + VX], BODY, nx.to_f32() - 1.0 - BODY)
+            let pz = clamp(z + g[o + VZ], BODY, ny.to_f32() - 1.0 - BODY)
+            let i: u64 = 0
+            while i < DOMES {
+                let ax = px - g[DM + i * 3]
+                let az = pz - g[DM + i * 3 + 1]
+                let l = std.f32.sqrt(ax * ax + az * az) + 0.001
+                let r = g[DM + i * 3 + 2] + BODY - 0.6
+                if l < r {
+                    px += ax / l * (r - l)
+                    pz += az / l * (r - l)
+                }
+                i += 1
+            }
+            g[o + VX] = px - x
+            g[o + VZ] = pz - z
+            g[o + X] = px
+            g[o + Z] = pz
+            // The body drags the ink along, so a run leaves a wake.
+            splat(mut u, mut v, mut a, mut b, m, nx, ny, px, pz, 7.0, g[o + VX] * 0.22, g[o + VZ] * 0.22, side, 0.0, 0.03)
+
+            let gain: f32 = if on > 0.5 { if mag > 0.1 { 0.0046 } else { 0.0140 } } else { if on < -0.5 { 0.0018 } else { 0.0028 } }
+            g[o + INK] = clamp(g[o + INK] + gain, 0.0, 1.0)
+            if g[o + INK] < 0.03 { g[o + DRY] = 1.0 }
+            if g[o + INK] > 0.28 { g[o + DRY] = 0.0 }
+            if on > 0.5 { g[o + HP] = clamp(g[o + HP] + 0.012, 0.0, 4.0) }
+            if g[o + SAFE] > 0.0 { g[o + SAFE] -= 1.0 }
+            if g[o + CD] > 0.0 { g[o + CD] -= 1.0 }
+            if g[o + BCD] > 0.0 { g[o + BCD] -= 1.0 }
+            g[o + FLASH] *= 0.88
+            let dx = g[o + DX]
+            let dz = g[o + DZ]
+            if mag > 0.1 && g[o + CD] <= 0.0 && g[o + DRY] < 0.5 {
+                g[o + CD] = 5.0
+                g[o + INK] -= 0.021
+                let wob = (rnd(mut s) - 0.5) * 0.3
+                let sp = 1.15 + rnd(mut s) * 0.5
+                fire(mut g, px + dx * 6.5, 5.5, pz + dz * 6.5, (dx - dz * wob) * sp + g[o + VX] * 0.4, 0.42 + rnd(mut s) * 0.2,
+                    (dz + dx * wob) * sp + g[o + VZ] * 0.4, 1.35 + rnd(mut s) * 0.7, side)
+                // Firing drips underfoot, so nobody stays stuck on the rival's colour.
+                splat(mut u, mut v, mut a, mut b, m, nx, ny, px, pz, 5.5, 0.0, 0.0, side, 0.3, 0.02)
+                count(mut s, 1)
+            }
+            if wave && g[o + BCD] <= 0.0 && g[o + INK] > 0.4 {
+                g[o + INK] -= 0.4
+                g[o + BCD] = 40.0
+                let j: u64 = 0
+                while j < 9 {
+                    let wob = (j.to_f32() - 4.0) * 0.17
+                    let sp = 0.95 + rnd(mut s) * 0.75
+                    fire(mut g, px + dx * 5.0, 6.0, pz + dz * 5.0, (dx - dz * wob) * sp, 0.6 + rnd(mut s) * 0.25,
+                        (dz + dx * wob) * sp, 1.9 + rnd(mut s) * 1.0, side)
+                    j += 1
+                }
+                splat(mut u, mut v, mut a, mut b, m, nx, ny, px + dx * 12.0, pz + dz * 12.0, 17.0, dx * 1.5, dz * 1.5, side, 0.12, 0.2)
+                count(mut s, 5)
+            }
+        }
+        k += 1
+    }
+
+    let i: u64 = 0
+    while i < SHOTS {
+        let o = SH + i * 8
+        let r = g[o + 6]
+        if r > 0.0 {
+            g[o] += g[o + 3]
+            g[o + 1] += g[o + 4]
+            g[o + 2] += g[o + 5]
+            g[o + 4] -= GRAVITY
+            let x = g[o]
+            let y = g[o + 1]
+            let z = g[o + 2]
+            let side = g[o + 7]
+            let down = y < 0.5
+            let foe: u64 = if side < 0.5 { 1 } else { 0 }
+            let q = PL + foe * PS
+            let ax = x - g[q + X]
+            let ay = y - 4.0
+            let az = z - g[q + Z]
+            let reach = BODY + r
+            if g[q + GONE] <= 0.0 && ax * ax + ay * ay + az * az < reach * reach {
+                down = true
+                if g[q + SAFE] <= 0.0 && live {
+                    g[q + HP] -= 1.0
+                    g[q + FLASH] = 1.0
+                    g[q + VX] += g[o + 3] * 0.35
+                    g[q + VZ] += g[o + 5] * 0.35
+                    count(mut s, 3)
+                    if g[q + HP] <= 0.0 {
+                        g[q + GONE] = 140.0
+                        g[PL + (1 - foe) * PS + POPS] += 1.0
+                        splat(mut u, mut v, mut a, mut b, m, nx, ny, g[q + X], g[q + Z], 21.0, 0.0, 0.0, side, 1.1, 1.5)
+                        count(mut s, 4)
+                    }
+                }
+            }
+            let j: u64 = 0
+            while j < DOMES {
+                let bx = x - g[DM + j * 3]
+                let bz = z - g[DM + j * 3 + 1]
+                let br = g[DM + j * 3 + 2]
+                if bx * bx + y * y + bz * bz < br * br && !down {
+                    let l = std.f32.sqrt(bx * bx + bz * bz) + 0.01
+                    let dot = (g[o + 3] * bx + g[o + 5] * bz) / l
+                    if dot < 0.0 {
+                        g[o + 3] -= 1.5 * dot * bx / l
+                        g[o + 5] -= 1.5 * dot * bz / l
+                    }
+                    g[o] += bx / l
+                    g[o + 2] += bz / l
+                }
+                j += 1
+            }
+            if x < 1.0 || z < 1.0 || x > nx.to_f32() - 2.0 || z > ny.to_f32() - 2.0 { down = true }
+            if down {
+                splat(mut u, mut v, mut a, mut b, m, nx, ny, x, z, r * 2.4 + 0.8, g[o + 3] * 0.42, g[o + 5] * 0.42, side, 0.62, 0.22)
+                g[o + 6] = 0.0
+                count(mut s, 2)
+            }
+        }
+        i += 1
+    }
+
+    swirl(mut u, mut v, mut t, m, nx, ny, 0.055)
+    project(mut u, mut v, mut p, mut t, m, nx, ny)
+    copy_into(u, mut t)
+    copy_into(v, mut w)
+    advect2(t, w, t, w, mut u, mut v, nx, ny)
+    advect2(u, v, a, b, mut t, mut w, nx, ny)
+    settle(t, w, mut a, mut b, m, nx, ny)
+    drag(mut u, mut v, a, b)
+
+    g[3] += 1.0
+    if g[3].to_u64() % 6 == 0 { tally(mut g, a, b, m) }
+}
+
+/// Share of the open floor each side holds.
+priv fn tally(mut g: [f32], a: [f32], b: [f32], m: [f32]) {
+    let ca: u64 = 0
+    let cb: u64 = 0
+    let all: u64 = 0
+    let i: u64 = 0
+    while i < a.len() {
+        if m[i] > 0.5 {
+            all += 1
+            if a[i] + b[i] > 0.3 {
+                if a[i] > b[i] { ca += 1 } else { cb += 1 }
+            }
+        }
+        i += 1
+    }
+    g[1] = ca.to_f32() / all.to_f32()
+    g[2] = cb.to_f32() / all.to_f32()
+}
+
+/// Interleaves the fields into one RGBA float image for the GPU: ink A, ink B, flow x, flow z.
+pub fn pack(a: [f32], b: [f32], u: [f32], v: [f32], mut out: [f32]) {
+    let i: u64 = 0
+    while i < a.len() {
+        let o = i * 4
+        out[o] = a[i]
+        out[o + 1] = b[i]
+        out[o + 2] = u[i]
+        out[o + 3] = v[i]
+        i += 1
+    }
+}
+
+/// Runs a whole small match between two computer players and returns the painted share.
+priv fn play(steps: u64, l0: f32, l1: f32) -> f32 {
+    let n: u64 = 64 * 96
+    let g = Vec.filled<f32>(360, 0.0)
+    let s = Vec.filled<u32>(8, 0)
+    let u = Vec.filled<f32>(n, 0.0)
+    let v = Vec.filled<f32>(n, 0.0)
+    let p = Vec.filled<f32>(n, 0.0)
+    let a = Vec.filled<f32>(n, 0.0)
+    let b = Vec.filled<f32>(n, 0.0)
+    let t = Vec.filled<f32>(n, 0.0)
+    let w = Vec.filled<f32>(n, 0.0)
+    let m = Vec.filled<f32>(n, 0.0)
+    let out = Vec.filled<f32>(n * 4, 0.0)
+    let inp: [f32; 8] = [0.0, 0.0, 0.0, l0, 0.0, 0.0, 0.0, l1]
+    new_match(mut g, mut s, mut u, mut v, mut p, mut a, mut b, mut m, 64u32, 96u32, 60.0, 9u32)
+    let i: u64 = 0
+    while i < steps {
+        step_match(mut g, mut s, inp, mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, 64u32, 96u32)
+        i += 1
+    }
+    pack(a, b, u, v, mut out)
+    g[1] + g[2]
+}
+
+test "two computer players paint the floor and never leave it" {
+    let share = play(600, 2.0, 2.0)
+    assert share > 0.15
+    assert share <= 1.0
+}

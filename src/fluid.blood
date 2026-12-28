@@ -1,0 +1,196 @@
+/// Ink fluid: an incompressible 2D solver (semi-Lagrangian advection, vorticity
+/// confinement, Gauss-Seidel pressure) carrying two inks that push each other around.
+/// Velocities are in cells per step. `m` is 1 in open cells and 0 in walls and domes.
+namespace ink
+
+pub const PRESSURE_ITERS: u64 = 14
+
+/// Bilinear sample at a back-traced point, clamped inside the border cells.
+@inline
+priv fn trace(x: f32, hi: f32) -> f32 {
+    if x < 0.5 { 0.5 } else { if x > hi { hi } else { x } }
+}
+
+pub fn copy_into(src: [f32], mut dst: [f32]) {
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        dst[i] = src[i]
+        i += 1
+    }
+}
+
+/// Moves two fields along (u, v) at once, so the trace and the weights are shared.
+pub fn advect2(u: [f32], v: [f32], a: [f32], b: [f32], mut oa: [f32], mut ob: [f32], nx: u64, ny: u64) {
+    let hx: f32 = nx.to_f32() - 1.5
+    let hy: f32 = ny.to_f32() - 1.5
+    let y: u64 = 1
+    while y < ny - 1 {
+        let fy: f32 = y.to_f32()
+        let x: u64 = 1
+        while x < nx - 1 {
+            let i = y * nx + x
+            let ui = u[i]
+            let vi = v[i]
+            if ui * ui + vi * vi < 0.000001 {
+                oa[i] = a[i]
+                ob[i] = b[i]
+            } else {
+                let px = trace(x.to_f32() - ui, hx)
+                let py = trace(fy - vi, hy)
+                let ix = px.to_u64()
+                let iy = py.to_u64()
+                let s = px - ix.to_f32()
+                let t = py - iy.to_f32()
+                let j = iy * nx + ix
+                let w00 = (1.0 - s) * (1.0 - t)
+                let w10 = s * (1.0 - t)
+                let w01 = (1.0 - s) * t
+                let w11 = s * t
+                oa[i] = a[j] * w00 + a[j + 1] * w10 + a[j + nx] * w01 + a[j + nx + 1] * w11
+                ob[i] = b[j] * w00 + b[j + 1] * w10 + b[j + nx] * w01 + b[j + nx + 1] * w11
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Swirl: finds the curl, then pushes flow back towards the eddies the grid smears out.
+pub fn swirl(mut u: [f32], mut v: [f32], mut c: [f32], m: [f32], nx: u64, ny: u64, strength: f32) {
+    let y: u64 = 1
+    while y < ny - 1 {
+        let x: u64 = 1
+        while x < nx - 1 {
+            let i = y * nx + x
+            c[i] = (v[i + 1] - v[i - 1] - u[i + nx] + u[i - nx]) * 0.5
+            x += 1
+        }
+        y += 1
+    }
+    y = 2
+    while y < ny - 2 {
+        let x: u64 = 2
+        while x < nx - 2 {
+            let i = y * nx + x
+            let w = c[i]
+            if std.f32.abs(w) > 0.002 {
+                let gx = std.f32.abs(c[i + 1]) - std.f32.abs(c[i - 1])
+                let gy = std.f32.abs(c[i + nx]) - std.f32.abs(c[i - nx])
+                let l = strength * w * m[i] / (std.f32.sqrt(gx * gx + gy * gy) + 0.0001)
+                u[i] += gy * l
+                v[i] -= gx * l
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Makes the flow incompressible: ink pushed in here must come out somewhere else.
+pub fn project(mut u: [f32], mut v: [f32], mut p: [f32], mut d: [f32], m: [f32], nx: u64, ny: u64) {
+    let y: u64 = 1
+    while y < ny - 1 {
+        let x: u64 = 1
+        while x < nx - 1 {
+            let i = y * nx + x
+            d[i] = (u[i + 1] - u[i - 1] + v[i + nx] - v[i - nx]) * 0.5
+            p[i] *= 0.85
+            x += 1
+        }
+        y += 1
+    }
+    let k: u64 = 0
+    while k < PRESSURE_ITERS {
+        y = 1
+        while y < ny - 1 {
+            let x: u64 = 1 + (y + k) % 2
+            while x < nx - 1 {
+                let i = y * nx + x
+                if m[i] > 0.5 {
+                    let pc = p[i]
+                    let l = p[i - 1] * m[i - 1] + pc * (1.0 - m[i - 1])
+                    let r = p[i + 1] * m[i + 1] + pc * (1.0 - m[i + 1])
+                    let t = p[i - nx] * m[i - nx] + pc * (1.0 - m[i - nx])
+                    let b = p[i + nx] * m[i + nx] + pc * (1.0 - m[i + nx])
+                    p[i] = (l + r + t + b - d[i]) * 0.25
+                }
+                x += 2
+            }
+            y += 1
+        }
+        k += 1
+    }
+    y = 1
+    while y < ny - 1 {
+        let x: u64 = 1
+        while x < nx - 1 {
+            let i = y * nx + x
+            if m[i] > 0.5 {
+                let pc = p[i]
+                let l = p[i - 1] * m[i - 1] + pc * (1.0 - m[i - 1])
+                let r = p[i + 1] * m[i + 1] + pc * (1.0 - m[i + 1])
+                let t = p[i - nx] * m[i - nx] + pc * (1.0 - m[i - nx])
+                let b = p[i + nx] * m[i + nx] + pc * (1.0 - m[i + nx])
+                u[i] -= (r - l) * 0.5
+                v[i] -= (b - t) * 0.5
+            } else {
+                u[i] = 0.0
+                v[i] = 0.0
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Thick ink slows less than a thin film, and a dry floor stops the flow.
+pub fn drag(mut u: [f32], mut v: [f32], a: [f32], b: [f32]) {
+    let n = u.len()
+    let i: u64 = 0
+    while i < n {
+        let h = a[i] + b[i]
+        let k: f32 = if h > 0.3 { 0.965 } else { 0.86 }
+        u[i] *= k
+        v[i] *= k
+        i += 1
+    }
+}
+
+/// Surface tension: ink levels out, settles to one film depth with a round lip,
+/// and the border between the two colours stays crisp while it swirls.
+pub fn settle(sa: [f32], sb: [f32], mut a: [f32], mut b: [f32], m: [f32], nx: u64, ny: u64) {
+    let y: u64 = 1
+    while y < ny - 1 {
+        let x: u64 = 1
+        while x < nx - 1 {
+            let i = y * nx + x
+            if m[i] > 0.5 {
+                let ca = sa[i]
+                let cb = sb[i]
+                let na = sa[i - 1] * m[i - 1] + sa[i + 1] * m[i + 1] + sa[i - nx] * m[i - nx] + sa[i + nx] * m[i + nx]
+                let nb = sb[i - 1] * m[i - 1] + sb[i + 1] * m[i + 1] + sb[i - nx] * m[i - nx] + sb[i + nx] * m[i + nx]
+                let open = m[i - 1] + m[i + 1] + m[i - nx] + m[i + nx]
+                let ha = ca + (na - ca * open) * 0.022
+                let hb = cb + (nb - cb * open) * 0.022
+                let h = ha + hb
+                if h < 0.004 {
+                    a[i] = 0.0
+                    b[i] = 0.0
+                } else {
+                    let lift = h + 0.16 * h * (h - 0.42) * (0.86 - h)
+                    let f = ha / h
+                    let g = f + 0.22 * f * (1.0 - f) * (2.0 * f - 1.0)
+                    let top: f32 = if lift > 1.7 { 1.7 } else { if lift < 0.0 { 0.0 } else { lift } }
+                    a[i] = top * g
+                    b[i] = top * (1.0 - g)
+                }
+            } else {
+                a[i] = 0.0
+                b[i] = 0.0
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
