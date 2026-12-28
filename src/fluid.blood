@@ -1,197 +1,345 @@
 /// Ink fluid: an incompressible 2D solver (semi-Lagrangian advection, vorticity
 /// confinement, Gauss-Seidel pressure) carrying two inks that push each other around.
 /// Velocities are in cells per step. `m` is 1 in open cells and 0 in walls and domes.
+///
+/// The floor is cut into tiles of 8 by 8 cells. Ink that has come to rest sleeps:
+/// only tiles where something flows, and the ring of tiles around them, are worked on.
 namespace ink
 
-pub const PRESSURE_ITERS: u64 = 14
+pub const PRESSURE_ITERS: u64 = 8
+pub const TILE: u64 = 8
+/// Room for tiles, one byte's worth of meaning each: 0 asleep, 1 awake.
+pub const TILES: u64 = 1000
 
-/// Bilinear sample at a back-traced point, clamped inside the border cells.
+/// A back-traced point, kept inside the border cells.
 @inline
 priv fn trace(x: f32, hi: f32) -> f32 {
     if x < 0.5 { 0.5 } else { if x > hi { hi } else { x } }
 }
 
-pub fn copy_into(src: [f32], mut dst: [f32]) {
-    let n = src.len()
-    let i: u64 = 0
-    while i < n {
-        dst[i] = src[i]
-        i += 1
+/// Four cells at once. Blood turns these into the processor's own wide instructions.
+@inline
+priv fn four(xs: [f32], i: u64) -> simd<f32, 4> { std.simd.f32x4.load_slice(xs, i) }
+@inline
+priv fn all4(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }
+
+@inline
+priv fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+/// Finds the tiles where ink flows. Returns how many are awake.
+@overflow(wrap)
+pub fn rouse(u: [f32], v: [f32], mut act: [u32], nx: u64, ny: u64) -> u64 {
+    let wide = nx / TILE
+    let tall = ny / TILE
+    let hot: [u32; 1000] = [0; 1000]
+    for y in 1..ny - 1 {
+        let row = y / TILE * wide
+        for tx in 0..wide {
+            if hot[row + tx] == 0 {
+                let i = y * nx + tx * TILE
+                let end = y * nx + least(tx * TILE + TILE, nx)
+                let most: f32 = 0.0
+                while i < end {
+                    most = std.num.max(most, u[i] * u[i] + v[i] * v[i])
+                    i += 1
+                }
+                if most > 0.0010 { hot[row + tx] = 1 }
+            }
+        }
+    }
+    let n: u64 = 0
+    for ty in 0..tall {
+        for tx in 0..wide {
+            let on: u32 = 0
+            let y0: u64 = if ty > 0 { ty - 1 } else { 0 }
+            let x0: u64 = if tx > 0 { tx - 1 } else { 0 }
+            for b in y0..least(ty + 2, tall) {
+                for a in x0..least(tx + 2, wide) { on |= hot[b * wide + a] }
+            }
+            act[ty * wide + tx] = on
+            n += on.to_u64()
+        }
+    }
+    n
+}
+
+/// Still tiles hold no flow and no pressure, and their ink goes along unchanged.
+@overflow(wrap)
+pub fn rest(mut u: [f32], mut v: [f32], mut p: [f32], mut t: [f32], mut w: [f32], act: [u32], nx: u64, ny: u64) {
+    let wide = nx / TILE
+    for y in 0..ny {
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == 0 {
+                let i = y * nx + tx * TILE
+                let end = y * nx + least(tx * TILE + TILE, nx)
+                while i < end {
+                    u[i] = 0.0
+                    v[i] = 0.0
+                    p[i] = 0.0
+                    t[i] = 0.0
+                    w[i] = 0.0
+                    i += 1
+                }
+            }
+        }
+    }
+}
+
+/// Copies two fields: the tiles that are awake (1) or asleep (0).
+@overflow(wrap)
+pub fn copy_two(a: [f32], b: [f32], mut c: [f32], mut d: [f32], act: [u32], which: u32, nx: u64, ny: u64) {
+    let wide = nx / TILE
+    for y in 0..ny {
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == which {
+                let i = y * nx + tx * TILE
+                let end = y * nx + least(tx * TILE + TILE, nx)
+                while i < end {
+                    c[i] = a[i]
+                    d[i] = b[i]
+                    i += 1
+                }
+            }
+        }
     }
 }
 
 /// Moves two fields along (u, v) at once, so the trace and the weights are shared.
-pub fn advect2(u: [f32], v: [f32], a: [f32], b: [f32], mut oa: [f32], mut ob: [f32], nx: u64, ny: u64) {
+@overflow(wrap)
+pub fn advect2(u: [f32], v: [f32], a: [f32], b: [f32], mut oa: [f32], mut ob: [f32], act: [u32], nx: u64, ny: u64) {
     let hx: f32 = nx.to_f32() - 1.5
     let hy: f32 = ny.to_f32() - 1.5
-    let y: u64 = 1
-    while y < ny - 1 {
+    let wide = nx / TILE
+    for y in 1..ny - 1 {
         let fy: f32 = y.to_f32()
-        let x: u64 = 1
-        while x < nx - 1 {
-            let i = y * nx + x
-            let ui = u[i]
-            let vi = v[i]
-            if ui * ui + vi * vi < 0.000001 {
-                oa[i] = a[i]
-                ob[i] = b[i]
-            } else {
-                let px = trace(x.to_f32() - ui, hx)
-                let py = trace(fy - vi, hy)
-                let ix = px.to_u64()
-                let iy = py.to_u64()
-                let s = px - ix.to_f32()
-                let t = py - iy.to_f32()
-                let j = iy * nx + ix
-                let w00 = (1.0 - s) * (1.0 - t)
-                let w10 = s * (1.0 - t)
-                let w01 = (1.0 - s) * t
-                let w11 = s * t
-                oa[i] = a[j] * w00 + a[j + 1] * w10 + a[j + nx] * w01 + a[j + nx + 1] * w11
-                ob[i] = b[j] * w00 + b[j + 1] * w10 + b[j + nx] * w01 + b[j + nx + 1] * w11
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == 0 { continue }
+            let x: u64 = if tx == 0 { 1 } else { tx * TILE }
+            let end = least(tx * TILE + TILE, nx - 1)
+            while x < end {
+                let i = y * nx + x
+                let ui = u[i]
+                let vi = v[i]
+                if ui * ui + vi * vi < 0.000001 {
+                    oa[i] = a[i]
+                    ob[i] = b[i]
+                } else {
+                    let px = trace(x.to_f32() - ui, hx)
+                    let py = trace(fy - vi, hy)
+                    let ix = px.to_u64()
+                    let iy = py.to_u64()
+                    let s = px - ix.to_f32()
+                    let t = py - iy.to_f32()
+                    let j = iy * nx + ix
+                    let w00 = (1.0 - s) * (1.0 - t)
+                    let w10 = s * (1.0 - t)
+                    let w01 = (1.0 - s) * t
+                    let w11 = s * t
+                    oa[i] = a[j] * w00 + a[j + 1] * w10 + a[j + nx] * w01 + a[j + nx + 1] * w11
+                    ob[i] = b[j] * w00 + b[j + 1] * w10 + b[j + nx] * w01 + b[j + nx + 1] * w11
+                }
+                x += 1
             }
-            x += 1
         }
-        y += 1
     }
 }
 
 /// Swirl: finds the curl, then pushes flow back towards the eddies the grid smears out.
-pub fn swirl(mut u: [f32], mut v: [f32], mut c: [f32], m: [f32], nx: u64, ny: u64, strength: f32) {
-    let y: u64 = 1
-    while y < ny - 1 {
-        let x: u64 = 1
-        while x < nx - 1 {
-            let i = y * nx + x
-            c[i] = (v[i + 1] - v[i - 1] - u[i + nx] + u[i - nx]) * 0.5
-            x += 1
-        }
-        y += 1
-    }
-    y = 2
-    while y < ny - 2 {
-        let x: u64 = 2
-        while x < nx - 2 {
-            let i = y * nx + x
-            let w = c[i]
-            if std.f32.abs(w) > 0.002 {
-                let gx = std.f32.abs(c[i + 1]) - std.f32.abs(c[i - 1])
-                let gy = std.f32.abs(c[i + nx]) - std.f32.abs(c[i - nx])
-                let l = strength * w * m[i] / (std.f32.sqrt(gx * gx + gy * gy) + 0.0001)
-                u[i] += gy * l
-                v[i] -= gx * l
+@overflow(wrap)
+pub fn swirl(mut u: [f32], mut v: [f32], mut c: [f32], m: [f32], act: [u32], nx: u64, ny: u64, strength: f32) {
+    let wide = nx / TILE
+    for y in 1..ny - 1 {
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == 0 { continue }
+            let i = y * nx + tx * TILE
+            let end = i + TILE
+            while i < end {
+                let k = (four(v, i + 1) - four(v, i - 1) - four(u, i + nx) + four(u, i - nx)) * all4(0.5)
+                std.simd.f32x4.store_slice(k, mut c, i)
+                i += 4
             }
-            x += 1
         }
-        y += 1
+    }
+    for y in 2..ny - 2 {
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == 0 { continue }
+            let i = y * nx + tx * TILE
+            let end = i + TILE
+            while i < end {
+                let w = four(c, i)
+                let gx = std.simd.f32x4.abs(four(c, i + 1)) - std.simd.f32x4.abs(four(c, i - 1))
+                let gy = std.simd.f32x4.abs(four(c, i + nx)) - std.simd.f32x4.abs(four(c, i - nx))
+                let l = all4(strength) * w * four(m, i) / (std.simd.f32x4.sqrt(gx * gx + gy * gy) + all4(0.004))
+                std.simd.f32x4.store_slice(four(u, i) + gy * l, mut u, i)
+                std.simd.f32x4.store_slice(four(v, i) - gx * l, mut v, i)
+                i += 4
+            }
+        }
     }
 }
 
 /// Makes the flow incompressible: ink pushed in here must come out somewhere else.
-pub fn project(mut u: [f32], mut v: [f32], mut p: [f32], mut d: [f32], m: [f32], nx: u64, ny: u64) {
-    let y: u64 = 1
-    while y < ny - 1 {
-        let x: u64 = 1
-        while x < nx - 1 {
-            let i = y * nx + x
-            d[i] = (u[i + 1] - u[i - 1] + v[i + nx] - v[i - nx]) * 0.5
-            p[i] *= 0.85
-            x += 1
+@overflow(wrap)
+pub fn project(mut u: [f32], mut v: [f32], mut p: [f32], mut d: [f32], m: [f32], act: [u32], nx: u64, ny: u64) {
+    let wide = nx / TILE
+    for y in 1..ny - 1 {
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == 0 { continue }
+            let i = y * nx + tx * TILE
+            let end = i + TILE
+            while i < end {
+                let k = (four(u, i + 1) - four(u, i - 1) + four(v, i + nx) - four(v, i - nx)) * all4(0.5)
+                std.simd.f32x4.store_slice(k, mut d, i)
+                std.simd.f32x4.store_slice(four(p, i) * all4(0.85), mut p, i)
+                i += 4
+            }
         }
-        y += 1
     }
-    let k: u64 = 0
-    while k < PRESSURE_ITERS {
-        y = 1
-        while y < ny - 1 {
-            let x: u64 = 1 + (y + k) % 2
-            while x < nx - 1 {
-                let i = y * nx + x
-                if m[i] > 0.5 {
-                    let pc = p[i]
-                    let l = p[i - 1] * m[i - 1] + pc * (1.0 - m[i - 1])
-                    let r = p[i + 1] * m[i + 1] + pc * (1.0 - m[i + 1])
-                    let t = p[i - nx] * m[i - nx] + pc * (1.0 - m[i - nx])
-                    let b = p[i + nx] * m[i + nx] + pc * (1.0 - m[i + nx])
-                    p[i] = (l + r + t + b - d[i]) * 0.25
+    let even = std.simd.f32x4.from_array([1.0, 0.0, 1.0, 0.0])
+    let odd = std.simd.f32x4.from_array([0.0, 1.0, 0.0, 1.0])
+    for k in 0..PRESSURE_ITERS {
+        for y in 1..ny - 1 {
+            // Like a chess board: one colour now, the other next time.
+            let turn = if (y + k) % 2 == 0 { odd } else { even }
+            for tx in 0..wide {
+                if act[y / TILE * wide + tx] == 0 { continue }
+                let i = y * nx + tx * TILE
+                let end = i + TILE
+                while i < end {
+                    let pc = four(p, i)
+                    let side = four(m, i - 1) * (four(p, i - 1) - pc) + four(m, i + 1) * (four(p, i + 1) - pc)
+                    let up = four(m, i - nx) * (four(p, i - nx) - pc) + four(m, i + nx) * (four(p, i + nx) - pc)
+                    std.simd.f32x4.store_slice(pc + turn * four(m, i) * (side + up - four(d, i)) * all4(0.25), mut p, i)
+                    i += 4
                 }
-                x += 2
             }
-            y += 1
         }
-        k += 1
     }
-    y = 1
-    while y < ny - 1 {
-        let x: u64 = 1
-        while x < nx - 1 {
-            let i = y * nx + x
-            if m[i] > 0.5 {
-                let pc = p[i]
-                let l = p[i - 1] * m[i - 1] + pc * (1.0 - m[i - 1])
-                let r = p[i + 1] * m[i + 1] + pc * (1.0 - m[i + 1])
-                let t = p[i - nx] * m[i - nx] + pc * (1.0 - m[i - nx])
-                let b = p[i + nx] * m[i + nx] + pc * (1.0 - m[i + nx])
-                u[i] -= (r - l) * 0.5
-                v[i] -= (b - t) * 0.5
-            } else {
-                u[i] = 0.0
-                v[i] = 0.0
+    for y in 1..ny - 1 {
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == 0 { continue }
+            let i = y * nx + tx * TILE
+            let end = i + TILE
+            while i < end {
+                let pc = four(p, i)
+                let gx = four(m, i + 1) * (four(p, i + 1) - pc) - four(m, i - 1) * (four(p, i - 1) - pc)
+                let gy = four(m, i + nx) * (four(p, i + nx) - pc) - four(m, i - nx) * (four(p, i - nx) - pc)
+                let on = four(m, i)
+                std.simd.f32x4.store_slice((four(u, i) - gx * all4(0.5)) * on, mut u, i)
+                std.simd.f32x4.store_slice((four(v, i) - gy * all4(0.5)) * on, mut v, i)
+                i += 4
             }
-            x += 1
         }
-        y += 1
     }
 }
 
-/// Thick ink slows less than a thin film, and a dry floor stops the flow.
-pub fn drag(mut u: [f32], mut v: [f32], a: [f32], b: [f32]) {
-    let n = u.len()
-    let i: u64 = 0
-    while i < n {
-        let h = a[i] + b[i]
-        let k: f32 = if h > 0.3 { 0.965 } else { 0.86 }
-        u[i] *= k
-        v[i] *= k
-        i += 1
+/// Thick ink runs on, a thin film drags, and a dry floor stops the flow.
+/// Like real paint, ink that has nearly stopped sets instead of creeping for ever.
+@overflow(wrap)
+pub fn drag(mut u: [f32], mut v: [f32], a: [f32], b: [f32], act: [u32], nx: u64, ny: u64) {
+    let wide = nx / TILE
+    for y in 0..ny {
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == 0 { continue }
+            let i = y * nx + tx * TILE
+            let end = i + TILE
+            while i < end {
+                let h = four(a, i) + four(b, i)
+                let x = four(u, i)
+                let z = four(v, i)
+                let s = x * x + z * z
+                // 0.86 on a dry floor, 0.88 nearly still, 0.962 when it runs
+                let deep = std.simd.f32x4.clamp((h - all4(0.25)) * all4(10.0), 0.0, 1.0)
+                let fast = std.simd.f32x4.clamp(s * all4(250.0) - all4(0.5), 0.0, 1.0)
+                let k = all4(0.86) + deep * (all4(0.02) + fast * all4(0.082))
+                std.simd.f32x4.store_slice(x * k, mut u, i)
+                std.simd.f32x4.store_slice(z * k, mut v, i)
+                i += 4
+            }
+        }
     }
 }
 
 /// Surface tension: ink levels out, settles to one film depth with a round lip,
 /// and the border between the two colours stays crisp while it swirls.
-pub fn settle(sa: [f32], sb: [f32], mut a: [f32], mut b: [f32], m: [f32], nx: u64, ny: u64) {
-    let y: u64 = 1
-    while y < ny - 1 {
-        let x: u64 = 1
-        while x < nx - 1 {
-            let i = y * nx + x
-            if m[i] > 0.5 {
-                let ca = sa[i]
-                let cb = sb[i]
-                let na = sa[i - 1] * m[i - 1] + sa[i + 1] * m[i + 1] + sa[i - nx] * m[i - nx] + sa[i + nx] * m[i + nx]
-                let nb = sb[i - 1] * m[i - 1] + sb[i + 1] * m[i + 1] + sb[i - nx] * m[i - nx] + sb[i + nx] * m[i + nx]
-                let open = m[i - 1] + m[i + 1] + m[i - nx] + m[i + nx]
-                let ha = ca + (na - ca * open) * 0.022
-                let hb = cb + (nb - cb * open) * 0.022
+@overflow(wrap)
+pub fn settle(sa: [f32], sb: [f32], mut a: [f32], mut b: [f32], m: [f32], act: [u32], nx: u64, ny: u64) {
+    let wide = nx / TILE
+    for y in 1..ny - 1 {
+        for tx in 0..wide {
+            if act[y / TILE * wide + tx] == 0 { continue }
+            let i = y * nx + tx * TILE
+            let end = i + TILE
+            while i < end {
+                let on = four(m, i)
+                let l = four(m, i - 1) * on
+                let r = four(m, i + 1) * on
+                let t = four(m, i - nx) * on
+                let o = four(m, i + nx) * on
+                let ca = four(sa, i)
+                let cb = four(sb, i)
+                let ha = ca + (l * (four(sa, i - 1) - ca) + r * (four(sa, i + 1) - ca) + t * (four(sa, i - nx) - ca) + o * (four(sa, i + nx) - ca)) * all4(0.022)
+                let hb = cb + (l * (four(sb, i - 1) - cb) + r * (four(sb, i + 1) - cb) + t * (four(sb, i - nx) - cb) + o * (four(sb, i + nx) - cb)) * all4(0.022)
                 let h = ha + hb
-                if h < 0.004 {
-                    a[i] = 0.0
-                    b[i] = 0.0
-                } else {
-                    let lift = h + 0.16 * h * (h - 0.42) * (0.86 - h)
-                    let f = ha / h
-                    let g = f + 0.22 * f * (1.0 - f) * (2.0 * f - 1.0)
-                    let top: f32 = if lift > 1.7 { 1.7 } else { if lift < 0.0 { 0.0 } else { lift } }
-                    a[i] = top * g
-                    b[i] = top * (1.0 - g)
-                }
-            } else {
+                let lift = h + all4(0.16) * h * (h - all4(0.42)) * (all4(0.86) - h)
+                let f = ha / (h + all4(0.000001))
+                let g = f + all4(0.22) * f * (all4(1.0) - f) * (all4(2.0) * f - all4(1.0))
+                // Next to nothing is nothing.
+                let some = std.simd.f32x4.clamp((h - all4(0.004)) * all4(1000000.0), 0.0, 1.0)
+                let top = std.simd.f32x4.clamp(lift, 0.0, 1.7) * some
                 // Crate tops live in the closed cells: their paint stays where it lands.
-                a[i] = sa[i]
-                b[i] = sb[i]
+                let off = all4(1.0) - on
+                std.simd.f32x4.store_slice(on * top * g + off * ca, mut a, i)
+                std.simd.f32x4.store_slice(on * top * (all4(1.0) - g) + off * cb, mut b, i)
+                i += 4
             }
-            x += 1
         }
-        y += 1
     }
+}
+
+/// One step of the whole floor.
+@overflow(wrap)
+pub fn flow(mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32], mut t: [f32], mut w: [f32], m: [f32], nx: u64, ny: u64) -> u64 {
+    let act: [u32; 1000] = [0; 1000]
+    let n = rouse(u, v, mut act, nx, ny)
+    if n == 0 { return 0 }
+    rest(mut u, mut v, mut p, mut t, mut w, act, nx, ny)
+    swirl(mut u, mut v, mut t, m, act, nx, ny, 0.026)
+    project(mut u, mut v, mut p, mut t, m, act, nx, ny)
+    copy_two(u, v, mut t, mut w, act, 1, nx, ny)
+    copy_two(u, v, mut t, mut w, act, 0, nx, ny)
+    advect2(t, w, t, w, mut u, mut v, act, nx, ny)
+    copy_two(a, b, mut t, mut w, act, 0, nx, ny)
+    advect2(u, v, a, b, mut t, mut w, act, nx, ny)
+    settle(t, w, mut a, mut b, m, act, nx, ny)
+    drag(mut u, mut v, a, b, act, nx, ny)
+    n
+}
+
+/// A blob of ink spreads, then falls asleep, and none of it is lost or left moving.
+test "a blob spreads and then rests" {
+    let nx: u64 = 64
+    let ny: u64 = 64
+    let n = nx * ny
+    let u = Vec.filled<f32>(n, 0.0)
+    let v = Vec.filled<f32>(n, 0.0)
+    let p = Vec.filled<f32>(n, 0.0)
+    let a = Vec.filled<f32>(n, 0.0)
+    let b = Vec.filled<f32>(n, 0.0)
+    let t = Vec.filled<f32>(n, 0.0)
+    let w = Vec.filled<f32>(n, 0.0)
+    let m = Vec.filled<f32>(n, 1.0)
+    for y in 26..38u64 { for x in 26..38u64 {
+        a[y * nx + x] = 0.9
+        u[y * nx + x] = (x.to_f32() - 31.5) * 0.12
+        v[y * nx + x] = (y.to_f32() - 31.5) * 0.12
+    } }
+    let awake = flow(mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, nx, ny)
+    assert awake > 0
+    for i in 0..400u64 { awake = flow(mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, nx, ny) }
+    assert awake == 0
+    let sum: f32 = 0.0
+    for i in 0..n { sum += a[i] }
+    assert sum > 80.0
+    assert sum < 400.0
 }

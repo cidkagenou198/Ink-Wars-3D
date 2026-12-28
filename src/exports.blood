@@ -33,6 +33,89 @@ pub fn ink_surface(mut out: [u8], size: u32, kind: u32) { bake_surface(mut out, 
 @export("ink_sky")
 pub fn ink_sky(mut out: [u8], wide: u32, tall: u32, lx: f32, ly: f32, lz: f32) { bake_sky(mut out, wide, tall, lx, ly, lz) }
 
+/// One sound into `out`; returns how many samples it takes.
+@export("ink_sound")
+pub fn ink_sound(mut out: [f32], id: u32, kind: u32, take: u32, rate: f32) -> u32 { sound(mut out, id, kind, take, rate) }
+
+/// Which part of a reload is heard between two moments, or 99.
+@export("ink_beat")
+pub fn ink_beat(gun: u32, from: f32, to: f32) -> u32 { beat(gun, from, to) }
+
+/// The reload rig on its own, for the gun in your own hands.
+@export("ink_reload")
+pub fn ink_reload(mut o: [f32], gun: u32, f: f32, low: f32, left: f32, right: f32) {
+    reload(mut o, gun.to_u64(), f, low)
+    if gun == 4 && (f <= 0.0 || f >= 1.0) { kickback(mut o, left, right) }
+}
+
+/// Moves one character's bones and gun.
+@export("ink_body")
+pub fn ink_body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], mut m: [f32], mut o: [f32], small: f32) {
+    feel(mut s, w)
+    body(mut s, w, joint, parent, mut a, mut m, mut o, small)
+}
+
+/// Puts the cloth and hair where the body is, with no swing left in them.
+@export("ink_settle")
+pub fn ink_settle(rest: [f32], nor: [f32], bi: [u32], bw: [f32], m: [f32], mut p: [f32], mut q: [f32], mut t0: [f32], mut t1: [f32], mut tn: [f32]) {
+    carry(rest, nor, bi, bw, m, mut t1, mut tn)
+    let i: u64 = 0
+    while i < p.len() {
+        p[i] = t1[i]
+        q[i] = t1[i]
+        t0[i] = t1[i]
+        i += 1
+    }
+}
+
+/// Cloth, straps, chains and hair catch up with the body.
+@export("ink_cloth")
+pub fn ink_cloth(s: [f32], w: [f32], joint: [f32], m: [f32], rest: [f32], nor: [f32], bi: [u32], bw: [f32], mut p: [f32], mut q: [f32], mut t0: [f32], mut t1: [f32], mut tn: [f32], maxd: [f32], stiff: [f32], att: [u32], ci: [u32], cl: [f32], cs: [f32], garment: u32, steps: u32) {
+    let i: u64 = 0
+    while i < t0.len() {
+        t0[i] = t1[i]
+        i += 1
+    }
+    carry(rest, nor, bi, bw, m, mut t1, mut tn)
+    let h = w[W_DT] / steps.to_f32()
+    let gust = 0.6 + 0.4 * std.f32.sin(s[S_CLOCK] * 2.3) + 0.3 * std.f32.sin(s[S_CLOCK] * 5.1)
+    // The air pushes back against whoever runs; falling air lifts the coat.
+    let ax = 0.0 - s[S_VX] * 9.0 + gust * 0.25
+    let az = 0.0 - s[S_VZ] * 9.0 - gust * 0.35
+    let leg: [f32; 12] = [0.0; 12]
+    for k in 0..4u64 {
+        let b: u64 = if k == 0 { 14 } else { if k == 1 { 15 } else { if k == 2 { 18 } else { 19 } } }
+        let e = through(m, b * 12, v3(joint[b * 3], joint[b * 3 + 1], joint[b * 3 + 2]))
+        leg[k * 3] = e.x
+        leg[k * 3 + 1] = e.y
+        leg[k * 3 + 2] = e.z
+    }
+    let k: u32 = 1
+    while k <= steps {
+        fall(mut p, mut q, t0, t1, tn, maxd, stiff, att, ci, cl, cs, garment.to_u64(), s[4], k.to_f32() / steps.to_f32(), h, ax, az)
+        thighs(mut p, att, leg)
+        k += 1
+    }
+}
+
+/// How far every drawn corner of the soft parts has moved.
+@export("ink_drape")
+pub fn ink_drape(p: [f32], t: [f32], ni: [u32], nw: [f32], mut d0: [f32], mut d1: [f32], m: [f32], bi: [u32], rope: [u32], off: [f32], mut out: [f32]) {
+    along(t, rope, mut d0)
+    along(p, rope, mut d1)
+    blend(p, t, ni, nw, mut out)
+    twist(d0, d1, m, bi, rope, ni, nw, off, mut out)
+}
+
+@export("ink_drop")
+pub fn ink_drop(mut s: [f32], mut p: [f32], mut q: [f32], t1: [f32], att: [u32], garment: u32, up: f32) { drop(mut s, mut p, mut q, t1, att, garment.to_u64(), up) }
+
+@export("ink_stain")
+pub fn ink_stain(mut k: [f32], x: f32, y: f32, z: f32, turn: f32, size: f32, blue: u32, seed: f32) { stain(mut k, x, y, z, turn, size, blue, seed) }
+
+@export("ink_soak")
+pub fn ink_soak(mut k: [f32], dt: f32, clean: f32) { soak(mut k, dt, clean) }
+
 /// Reaches every export so the linker keeps them; the browser never calls it.
 @export("ink_root")
 pub fn root(flag: u32) -> u32 {
@@ -61,6 +144,18 @@ pub fn root(flag: u32) -> u32 {
         let px: [u8; 4] = [0, 0, 0, 0]
         ink_surface(mut px, 1, 0)
         ink_sky(mut px, 1, 1, 0.0, 1.0, 0.0)
+        let n: [u32; 1] = [0]
+        let z: [f32; 1] = [0.0]
+        ink_sound(mut g, 0, 0, 0, 1.0)
+        ink_beat(0, 0.0, 0.0)
+        ink_reload(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+        ink_body(mut g, z, z, n, mut u, mut v, mut p, 1.0)
+        ink_settle(z, z, n, z, z, mut g, mut u, mut v, mut p, mut a)
+        ink_cloth(z, z, z, z, z, z, n, z, mut g, mut u, mut v, mut p, mut a, z, z, n, n, z, z, 0, 1)
+        ink_drape(z, z, n, z, mut g, mut u, z, n, n, z, mut v)
+        ink_drop(mut g, mut u, mut v, z, n, 0, 0.0)
+        ink_stain(mut g, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0.0)
+        ink_soak(mut g, 0.0, 0.0)
     }
     1
 }

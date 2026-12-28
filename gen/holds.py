@@ -6,7 +6,7 @@ out=sys.argv[1] if len(sys.argv)>1 else '/tmp/holds'
 with sync_playwright() as p:
     b=p.chromium.launch(args=['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     g=b.new_page(viewport={'width':900,'height':700});g.on('pageerror',lambda e:print('ERR',str(e)[:400]))
-    g.goto('file:///home/claude/ink3d/web/index.html#hold',wait_until='domcontentloaded');g.wait_for_function('window.ink&&ink.ready',timeout=60000);g.wait_for_function("!document.getElementById('hp0').hidden&&!document.getElementById('hp1').hidden",timeout=60000)
+    g.goto('file://'+__import__('os').path.abspath('web/index.html')+'#hold',wait_until='domcontentloaded');g.wait_for_function('window.ink&&ink.ready',timeout=60000);g.wait_for_function("!document.getElementById('hp0').hidden&&!document.getElementById('hp1').hidden",timeout=60000)
     g.evaluate("""()=>{window.STYLE=0;window.LOAD=0;window.shoot=(who,gun,view,aim,flash)=>{const B=ink.bench(),{SHOW,ARM,mm,mt,mr,mp,at4,unrig,spin,unit,hg,g3}=B,b=B.bodyOf(8,who);const W=440,H=330;g3.width=W;g3.height=H;
       for(let i=0;i<75;i++)B.moveBody(b,[0,0,Math.PI,aim||-.02,0,0,gun,LOAD,0,0,0,.0167,1,0,0,STYLE],true);
       const o=b.v('o'),R=unrig(o),M=at4(o,94),w=[(view.t??[0,-.4,0])].map(v=>[0,1,2].map(r=>M[r]*v[0]+M[4+r]*v[1]+M[8+r]*v[2]+M[12+r]))[0];

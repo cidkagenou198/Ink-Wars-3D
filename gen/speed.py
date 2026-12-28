@@ -1,0 +1,4 @@
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b=p.chromium.launch(args=['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']);g=b.new_page(viewport={'width':320,'height':200});g.goto('file://'+__import__('os').path.abspath('web/index.html')+'#hold');g.wait_for_function('window.ink&&ink.ready',timeout=90000);g.wait_for_function("!document.getElementById('hp1').hidden",timeout=60000)
+    print('ms: one body with cloth, one without, a physics step',g.evaluate("""()=>{const o=[];for(const soft of[true,false]){const b=ink.bodies.get(8);const t=performance.now();for(let i=0;i<200;i++)ink.move(b,[.5,.1,0,0,0,0,0,0,0,0,0,.0167,1],soft);o.push(((performance.now()-t)/200).toFixed(2))}const t=performance.now();for(let i=0;i<200;i++)ink.tick(1);o.push(((performance.now()-t)/200).toFixed(2));return o}"""));b.close()
