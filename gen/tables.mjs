@@ -1,0 +1,10 @@
+import fs from 'fs';const c=fs.readFileSync('guns_all.js','utf8');const {GUN3,tactical,BEATS}=new Function(c+';return{GUN3,tactical,BEATS}')();
+for(let i=8;i<14;i++)GUN3.build(i);const G=GUN3.G.slice(8),add3=(a,b)=>a.map((x,i)=>x+b[i]);
+const V={H0:G[0].hold,H1:G[1].hold,H2:G[2].hold,H3:G[3].hold,H4:G[4].hold,H5:G[5].hold,AWAY3:[-3.4,-7.4,-5.2],upright:[0,0,1.35],c0:[2.05,-1.46,0],hinge:[...G[1].hinge.slice(0,2),0],grab2:add3([-2.74,1.24,0],[-.7,-1.25,-.2]),out:[-3.2,-.2,-.3],k3:[3.5,1.10,-.62],add3};
+V.under=add3(V.c0,[0,-1.28,-.15]);V.seat3=add3([2.62,-1.90,0],[.42,-1.35,0]);V.seat5=add3([1.98,-.66,0],[.05,-1.05,0]);V.HOLDS=G.map((g,i)=>[i,g.hold]);
+BEATS[12]=[[.05,'click'],[.07,'click'],[.16,'cloth'],[.285,'slam'],[.38,'cloth'],[.505,'slam'],[.66,'cloth'],[.73,'pull'],[.785,'snap'],[.80,'pull'],[.845,'snap'],[.95,'cloth']];const ID={click:10,twist:11,rip:12,hiss:13,slam:14,tap:15,pull:16,snap:17,crank:18,open:19,ding:20,cloth:21},B=Object.entries(BEATS).flatMap(([g,L])=>L.flatMap(([t,k])=>[g-8,t,ID[k]]));
+const num=x=>{let s=String(+x.toFixed(4));if(!/[.e]/.test(s))s+='.0';return s==='-0.0'?'0.0':s};let n=0,consts=[];const seen=new Map;
+let t=fs.readFileSync('reload.tpl','utf8');
+t=t.replace('{{BEATN}}',B.length).replace('{{BEATS}}','['+B.map(num).join(', ')+']');
+t=t.replace(/\{\{(.*?)\}\}/g,(_,e)=>{const v=new Function(...Object.keys(V),'return '+e)(...Object.values(V));if(typeof v[0]==='number')return v.map(num).join(', ');const f=v.flatMap(k=>[k[0],...[].concat(k[1]),k[2]||0]).map(num).join(', ');if(!seen.has(f)){seen.set(f,'K'+n++);consts.push(`const ${seen.get(f)}: [f32; ${f.split(',').length}] = [${f}]`)}return seen.get(f)});
+fs.writeFileSync('../src/reload.blood',t.replace('/// How long each reload takes',consts.join('\n')+'\n\n/// How long each reload takes'));

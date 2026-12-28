@@ -1,0 +1,514 @@
+/// Tactical reloads, one routine for each gun. `f` runs from 0 to 1.
+///
+/// `reload` fills `o`: how the gun is held (0 to 2 offset, 3 to 5 turn), ink in the fresh and the old tank (6, 7),
+/// 1 when the new magazine is in the air (8), then seven transforms of 12 numbers from 10 on:
+/// magazine, slide or barrels, left hand, lever or left slide, left magazine, right hand, new magazine.
+/// Then, for pistols that leave the hand: the left hand by itself (LEFT_HAND) and the right gun's own motion (FRAME).
+/// Everything but the right gun's own parts is given inside that motion, so whoever draws the gun applies FRAME first.
+/// The tables are times and places: time, value or x y z, then how to arrive (1 speeding up, 2 slowing down).
+/// The tables were worked out by `gen/tables.mjs` from the guns' own measurements.
+namespace ink
+
+pub const RIG: u64 = 94
+const DROP2: f32 = 17.0
+
+pub struct V3 {
+    x: f32
+    y: f32
+    z: f32
+}
+
+@inline
+pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+@inline
+pub fn plus(a: V3, b: V3) -> V3 { V3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+@inline
+pub fn less(a: V3, b: V3) -> V3 { V3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+@inline
+pub fn times(a: V3, k: f32) -> V3 { V3 { x: a.x * k, y: a.y * k, z: a.z * k } }
+
+priv fn mixing(t: f32, how: f32) -> f32 {
+    if how == 1.0 { t * t } else { if how == 2.0 { 1.0 - (1.0 - t) * (1.0 - t) } else { t * t * (3.0 - 2.0 * t) } }
+}
+
+/// One number from a table of time, value, how.
+priv fn key1(f: f32, k: [f32]) -> f32 {
+    let n = k.len()
+    if f <= k[0] { return k[1] }
+    let i: u64 = 3
+    while i < n {
+        if f <= k[i] {
+            let t = (f - k[i - 3]) / (k[i] - k[i - 3])
+            return k[i - 2] + (k[i + 1] - k[i - 2]) * mixing(t, k[i + 2])
+        }
+        i += 3
+    }
+    k[n - 2]
+}
+
+/// One place from a table of time, x, y, z, how.
+priv fn key3(f: f32, k: [f32]) -> V3 {
+    let n = k.len()
+    if f <= k[0] { return v3(k[1], k[2], k[3]) }
+    let i: u64 = 5
+    while i < n {
+        if f <= k[i] {
+            let t = mixing((f - k[i - 5]) / (k[i] - k[i - 5]), k[i + 4])
+            return v3(k[i - 4] + (k[i + 1] - k[i - 4]) * t, k[i - 3] + (k[i + 2] - k[i - 3]) * t, k[i - 2] + (k[i + 3] - k[i - 2]) * t)
+        }
+        i += 5
+    }
+    v3(k[n - 4], k[n - 3], k[n - 2])
+}
+
+priv fn bump(f: f32, a: f32, b: f32) -> f32 { if f <= a || f >= b { 0.0 } else { std.f32.sin((f - a) / (b - a) * 3.14159265) } }
+
+/// Moves by `p` and turns by `r` (y, then z, then x) about the point `c`.
+pub fn swivel(mut o: [f32], at: u64, p: V3, r: V3, c: V3) {
+    let cx = std.f32.cos(r.x)
+    let sx = std.f32.sin(r.x)
+    let cy = std.f32.cos(r.y)
+    let sy = std.f32.sin(r.y)
+    let cz = std.f32.cos(r.z)
+    let sz = std.f32.sin(r.z)
+    o[at] = cy * cz
+    o[at + 1] = 0.0 - cy * sz * cx + sy * sx
+    o[at + 2] = cy * sz * sx + sy * cx
+    o[at + 4] = sz
+    o[at + 5] = cz * cx
+    o[at + 6] = 0.0 - cz * sx
+    o[at + 8] = 0.0 - sy * cz
+    o[at + 9] = sy * sz * cx + cy * sx
+    o[at + 10] = 0.0 - sy * sz * sx + cy * cx
+    o[at + 3] = p.x + c.x - (o[at] * c.x + o[at + 1] * c.y + o[at + 2] * c.z)
+    o[at + 7] = p.y + c.y - (o[at + 4] * c.x + o[at + 5] * c.y + o[at + 6] * c.z)
+    o[at + 11] = p.z + c.z - (o[at + 8] * c.x + o[at + 9] * c.y + o[at + 10] * c.z)
+}
+
+/// o[at] = o[a] then o[b] inside it. `at` may be either of them.
+pub fn chain(mut o: [f32], at: u64, a: u64, b: u64) {
+    let t: [f32; 12] = [0.0; 12]
+    let r: u64 = 0
+    while r < 3 {
+        let k = a + r * 4
+        let c: u64 = 0
+        while c < 4 {
+            t[r * 4 + c] = o[k] * o[b + c] + o[k + 1] * o[b + 4 + c] + o[k + 2] * o[b + 8 + c] + (if c == 3 { o[k + 3] } else { 0.0 })
+            c += 1
+        }
+        r += 1
+    }
+    r = 0
+    while r < 12 {
+        o[at + r] = t[r]
+        r += 1
+    }
+}
+
+/// Where a point ends up.
+pub fn through(m: [f32], at: u64, p: V3) -> V3 {
+    v3(m[at] * p.x + m[at + 1] * p.y + m[at + 2] * p.z + m[at + 3], m[at + 4] * p.x + m[at + 5] * p.y + m[at + 6] * p.z + m[at + 7], m[at + 8] * p.x + m[at + 9] * p.y + m[at + 10] * p.z + m[at + 11])
+}
+
+/// Thrown away: falls and tumbles.
+priv fn fling(mut o: [f32], at: u64, t: f32, v: V3, w: V3, c: V3) {
+    swivel(mut o, at, v3(v.x * t, v.y * t - DROP2 * t * t, v.z * t), times(w, t), c)
+}
+
+const K0: [f32; 30] = [0.0, 3.828, -0.828, 0.0, 0.0, 1.0, 4.5, -0.5889, 0.0, 0.0, 2.0, 2.5952, -1.0476, 0.0, 0.0, 3.0, 3.8, -1.03, 0.0, 0.0, 4.0, 0.1, 0.0, -2.7, 0.0, 5.0, 3.75, -0.2895, 0.0, 0.0]
+const K1: [f32; 12] = [0.0, 0.0, 0.0, 0.13, 1.0, 0.0, 0.72, 1.0, 0.0, 1.0, 0.0, 0.0]
+const K2: [f32; 70] = [0.0, 3.828, -0.828, 0.0, 0.0, 0.11, 2.05, -2.74, -0.15, 0.0, 0.175, 2.05, -2.74, -0.15, 0.0, 0.25, 1.15, -5.46, -2.6, 1.0, 0.34, -3.4, -7.4, -5.2, 1.0, 0.4, -3.4, -7.4, -5.2, 0.0, 0.55, 1.85, -4.66, -0.7, 2.0, 0.62, 2.05, -2.74, -0.15, 1.0, 0.655, 2.15, -3.76, -0.5, 2.0, 0.69, 2.05, -2.79, -0.15, 1.0, 0.78, 0.95, 1.28, -0.72, 0.0, 0.84, -0.15, 1.3, -0.78, 0.0, 0.875, 0.05, 1.75, -1.3, 2.0, 1.0, 3.828, -0.828, 0.0, 0.0]
+const K3: [f32; 45] = [0.0, 0.0, 0.0, 1.35, 0.0, 0.11, 0.0, 0.0, 0.0, 0.0, 0.18, 0.5, 0.0, 0.0, 0.0, 0.55, -0.5, 0.0, 0.0, 0.0, 0.62, 0.0, 0.0, 0.0, 0.0, 0.7, 0.0, 0.0, 0.0, 0.0, 0.78, -1.5, 0.0, 0.2, 0.0, 0.87, -1.5, 0.0, 0.2, 0.0, 1.0, 0.0, 0.0, 1.35, 0.0]
+const K4: [f32; 6] = [0.11, 0.0, 0.0, 0.175, 0.75, 0.0]
+const K5: [f32; 6] = [0.54, -0.8, 0.0, 0.62, 0.0, 0.0]
+const K6: [f32; 12] = [0.78, 0.0, 0.0, 0.84, -1.0, 0.0, 0.853, -1.0, 0.0, 0.875, 0.0, 1.0]
+const K7: [f32; 12] = [0.0, 0.0, 0.0, 0.12, -0.7, 0.0, 0.7, -0.7, 0.0, 1.0, 0.0, 0.0]
+const K8: [f32; 15] = [0.0, 0.0, 0.0, 0.12, 1.5, 0.0, 0.66, 1.5, 0.0, 0.78, 0.5, 0.0, 1.0, 0.0, 0.0]
+const K9: [f32; 18] = [0.0, 0.0, 0.0, 0.1, 0.55, 0.0, 0.66, 0.5, 0.0, 0.76, -0.12, 0.0, 0.88, -0.1, 0.0, 1.0, 0.0, 0.0]
+const K10: [f32; 12] = [0.0, 0.0, 0.0, 0.12, 0.16, 0.0, 0.7, 0.16, 0.0, 1.0, 0.0, 0.0]
+const K11: [f32; 15] = [0.0, 0.0, 0.0, 0.11, 0.3, 0.0, 0.62, 0.26, 0.0, 0.76, 0.06, 0.0, 1.0, 0.0, 0.0]
+const K12: [f32; 15] = [0.09, 0.0, 0.0, 0.17, -0.62, 1.0, 0.2, -0.55, 2.0, 0.66, -0.55, 0.0, 0.72, 0.0, 1.0]
+const K13: [f32; 12] = [0.03, 0.0, 0.0, 0.08, -0.42, 0.0, 0.6, -0.42, 0.0, 0.72, 0.0, 1.0]
+const K14: [f32; 6] = [0.36, 0.5, 0.0, 0.55, 0.0, 0.0]
+const K15: [f32; 12] = [0.0, 0.0, 0.0, 0.15, -0.9, 0.0, 0.62, -0.9, 0.0, 1.0, 0.0, 0.0]
+const K16: [f32; 18] = [0.0, 0.0, 0.0, 0.14, 1.0, 0.0, 0.62, 1.0, 0.0, 0.71, 0.1, 1.0, 0.8, 0.35, 0.0, 1.0, 0.0, 0.0]
+const K17: [f32; 12] = [0.0, 0.0, 0.0, 0.7, 0.0, 0.0, 0.735, 0.5, 0.0, 0.85, 0.0, 0.0]
+const K18: [f32; 18] = [0.0, 0.0, 0.0, 0.12, 0.38, 0.0, 0.62, 0.42, 0.0, 0.74, -0.1, 0.0, 0.86, 0.0, 0.0, 1.0, 0.0, 0.0]
+const K19: [f32; 15] = [0.0, 0.0, 0.0, 0.14, 0.22, 0.0, 0.64, 0.22, 0.0, 0.8, 0.0, 0.0, 1.0, 0.0, 0.0]
+const K20: [f32; 18] = [0.0, 0.0, 0.0, 0.13, 0.4, 0.0, 0.6, 0.44, 0.0, 0.7, 0.02, 1.0, 0.76, 0.24, 2.0, 1.0, 0.0, 0.0]
+const K21: [f32; 15] = [0.19, 0.0, 0.0, 0.0, 0.0, 0.27, -3.2, -0.2, -0.3, 0.0, 0.34, -5.6, -5.7, -3.7, 1.0]
+const K22: [f32; 15] = [0.36, -5.6, -6.2, -3.7, 0.0, 0.47, -3.2, -0.2, -0.3, 2.0, 0.55, 0.0, 0.0, 0.0, 1.0]
+const K23: [f32; 6] = [0.67, 0.0, 0.0, 0.88, -12.566, 0.0]
+const K24: [f32; 10] = [0.0, 2.5952, -1.0476, 0.0, 0.0, 0.12, -3.44, -0.01, -0.2, 0.0]
+const K25: [f32; 50] = [0.0, 0.0, 0.0, 1.35, 0.0, 0.12, 0.1, 0.0, 0.0, 0.0, 0.18, -0.6, 0.0, 0.0, 0.0, 0.36, -0.6, 0.0, 0.0, 0.0, 0.47, 0.5, 0.0, 0.0, 0.0, 0.56, 0.5, 0.0, 0.0, 0.0, 0.62, -0.4, 0.0, 0.0, 0.0, 0.675, -2.7, 0.0, 0.0, 0.0, 0.88, -2.7, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.35, 0.0]
+const K26: [f32; 6] = [0.12, 0.0, 0.0, 0.19, -1.2, 0.0]
+const K27: [f32; 10] = [0.27, -3.2, -0.2, -0.3, 0.0, 0.34, -5.6, -5.7, -3.7, 1.0]
+const K28: [f32; 6] = [0.555, 1.2, 0.0, 0.62, 0.0, 0.0]
+const K29: [f32; 15] = [0.0, 0.0, 0.0, 0.13, 1.1, 0.0, 0.62, 1.1, 0.0, 0.72, 0.5, 0.0, 1.0, 0.0, 0.0]
+const K30: [f32; 15] = [0.0, 0.0, 0.0, 0.13, 0.3, 0.0, 0.62, 0.3, 0.0, 0.72, -0.3, 0.0, 1.0, 0.0, 0.0]
+const K31: [f32; 12] = [0.0, 0.0, 0.0, 0.13, -2.0, 0.0, 0.62, -2.0, 0.0, 1.0, 0.0, 0.0]
+const K32: [f32; 18] = [0.0, 0.0, 0.0, 0.12, -0.12, 0.0, 0.6, -0.12, 0.0, 0.7, 0.12, 0.0, 0.9, 0.1, 0.0, 1.0, 0.0, 0.0]
+const K33: [f32; 15] = [0.0, 0.0, 0.0, 0.13, -0.8, 0.0, 0.6, -0.8, 0.0, 0.72, -0.3, 0.0, 1.0, 0.0, 0.0]
+const K34: [f32; 15] = [0.0, 0.0, 0.0, 0.12, -0.16, 0.0, 0.6, -0.16, 0.0, 0.7, 0.05, 0.0, 1.0, 0.0, 0.0]
+const K35: [f32; 70] = [0.0, 3.8, -1.03, 0.0, 0.0, 0.06, 3.5, 1.1, -0.62, 0.0, 0.115, 2.5, 1.15, -0.62, 0.0, 0.15, 2.5, 1.8, -1.22, 0.0, 0.24, -3.4, -7.4, -5.2, 1.0, 0.26, -3.4, -7.4, -5.2, 0.0, 0.4, 2.54, -5.15, -0.4, 2.0, 0.47, 3.04, -3.25, 0.0, 1.0, 0.51, 3.04, -3.45, 0.0, 0.0, 0.6, 2.7, 2.8, -1.52, 2.0, 0.66, 2.9, 1.25, -0.62, 1.0, 0.7, 3.7, 0.6, -1.12, 0.0, 0.84, 3.8, -1.03, 0.0, 0.0, 1.0, 3.8, -1.03, 0.0, 0.0]
+const K36: [f32; 40] = [0.0, 0.0, 0.0, 1.35, 0.0, 0.06, 1.45, 0.0, 0.0, 0.0, 0.15, 1.45, 0.0, 0.0, 0.0, 0.26, 0.0, 0.0, -0.2, 0.0, 0.5, 0.0, 0.0, -0.25, 0.0, 0.6, 1.2, 0.0, 0.6, 0.0, 0.67, 1.6, 0.0, 0.0, 0.0, 0.84, 0.0, 0.0, 1.35, 0.0]
+const K37: [f32; 12] = [0.06, 0.0, 0.0, 0.115, -1.0, 0.0, 0.648, -1.0, 0.0, 0.665, 0.0, 1.0]
+const K38: [f32; 9] = [0.28, -0.45, 0.0, 0.41, -0.35, 0.0, 0.465, 0.0, 0.0]
+const K39: [f32; 12] = [0.0, 0.0, 0.0, 0.12, -0.6, 0.0, 0.7, -0.6, 0.0, 0.92, 0.0, 0.0]
+const K40: [f32; 18] = [0.0, 0.0, 0.0, 0.08, 0.3, 0.0, 0.2, 1.5, 0.0, 0.5, 1.4, 0.0, 0.62, 0.4, 0.0, 0.92, 0.0, 0.0]
+const K41: [f32; 21] = [0.0, 0.0, 0.0, 0.08, 0.12, 0.0, 0.2, 0.8, 0.0, 0.5, 0.76, 0.0, 0.62, 0.1, 0.0, 0.72, 0.08, 0.0, 0.9, 0.0, 0.0]
+const K42: [f32; 15] = [0.0, 0.0, 0.0, 0.2, 0.3, 0.0, 0.5, 0.3, 0.0, 0.62, 0.12, 0.0, 0.8, 0.0, 0.0]
+const K43: [f32; 18] = [0.0, 0.0, 0.0, 0.1, 0.12, 0.0, 0.2, 0.42, 0.0, 0.48, 0.38, 0.0, 0.62, 0.1, 0.0, 0.9, 0.0, 0.0]
+const K44: [f32; 24] = [0.0, 0.0, 0.0, 0.05, 0.5, 2.0, 0.11, 0.1, 0.0, 0.16, 0.0, 0.0, 0.64, 0.0, 0.0, 0.71, 0.75, 2.0, 0.86, 0.7, 0.0, 0.97, 0.0, 0.0]
+const K45: [f32; 21] = [0.14, 0.0, 0.0, 0.24, -2.9, 2.0, 0.265, -2.9, 0.0, 0.285, -3.5, 1.0, 0.32, -3.0, 0.0, 0.42, 0.25, 2.0, 0.47, 0.0, 0.0]
+const K46: [f32; 12] = [0.14, 0.0, 0.0, 0.25, -0.9, 0.0, 0.32, -0.8, 0.0, 0.44, 0.0, 0.0]
+const K47: [f32; 12] = [0.14, 0.0, 0.0, 0.25, -0.55, 0.0, 0.32, -0.45, 0.0, 0.44, 0.0, 0.0]
+const K48: [f32; 12] = [0.64, 0.0, 0.0, 0.71, -0.35, 0.0, 0.86, -0.35, 0.0, 0.97, 0.0, 0.0]
+const K49: [f32; 12] = [0.0, 0.0, 0.0, 0.05, 0.42, 2.0, 0.11, 0.18, 0.0, 0.17, 0.0, 0.0]
+const K50: [f32; 15] = [0.14, 0.0, 0.0, 0.23, 0.5, 0.0, 0.31, 0.42, 0.0, 0.42, -0.1, 2.0, 0.48, 0.0, 0.0]
+const K51: [f32; 12] = [0.64, 0.0, 0.0, 0.71, 0.1, 0.0, 0.86, 0.1, 0.0, 0.97, 0.0, 0.0]
+const K52: [f32; 12] = [0.14, 0.0, 0.0, 0.24, 0.35, 0.0, 0.32, 0.3, 0.0, 0.43, 0.0, 0.0]
+const K53: [f32; 12] = [0.64, 0.0, 0.0, 0.715, 1.5, 2.0, 0.86, 1.5, 0.0, 0.96, 0.0, 0.0]
+const K54: [f32; 12] = [0.715, 0.0, 0.0, 0.76, -1.35, 2.0, 0.775, -1.35, 0.0, 0.785, 0.0, 1.0]
+const K55: [f32; 12] = [0.0, 0.0, 0.0, 0.12, -0.3, 0.0, 0.8, -0.3, 0.0, 1.0, 0.0, 0.0]
+const K56: [f32; 15] = [0.0, 0.0, 0.0, 0.12, 0.25, 0.0, 0.62, 0.35, 0.0, 0.74, 0.55, 0.0, 1.0, 0.0, 0.0]
+const K57: [f32; 12] = [0.14, 0.0, 0.0, 0.24, 0.1, 0.0, 0.4, -0.1, 0.0, 0.6, 0.0, 0.0]
+const K58: [f32; 55] = [0.0, 3.75, -0.2895, 0.0, 0.0, 0.14, 2.03, -1.71, 0.0, 0.0, 0.2, 2.03, -1.71, 0.0, 0.0, 0.27, 2.43, -3.41, -0.5, 0.0, 0.35, -3.4, -7.4, -5.2, 1.0, 0.37, -3.4, -7.4, -5.2, 0.0, 0.44, 2.53, -3.61, -0.4, 2.0, 0.49, 2.03, -1.71, 0.0, 1.0, 0.54, 2.03, -1.71, 0.0, 0.0, 0.66, 3.75, -0.2895, 0.0, 0.0, 1.0, 3.75, -0.2895, 0.0, 0.0]
+const K59: [f32; 25] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.14, 0.0, 0.0, 0.1, 0.0, 0.22, 0.0, 0.0, 0.4, 0.0, 0.44, 0.0, 0.0, 0.4, 0.0, 0.49, 0.0, 0.0, 0.0, 0.0]
+const K60: [f32; 9] = [0.14, 0.0, 0.0, 0.21, 0.4, 0.0, 0.35, 0.7, 0.0]
+const K61: [f32; 6] = [0.4, 0.55, 0.0, 0.485, 0.0, 0.0]
+const K62: [f32; 12] = [0.585, 0.0, 0.0, 0.63, -1.05, 0.0, 0.8, -1.05, 0.0, 0.84, 0.0, 0.0]
+const K63: [f32; 12] = [0.63, 0.0, 0.0, 0.69, -1.25, 0.0, 0.72, -1.25, 0.0, 0.785, 0.0, 1.0]
+const K64: [f32; 12] = [0.52, 0.0, 0.0, 0.585, 1.0, 0.0, 0.84, 1.0, 0.0, 0.93, 0.0, 0.0]
+const K65: [f32; 12] = [0.52, 0.0, 0.0, 0.585, 0.5, 0.0, 0.84, 0.5, 0.0, 0.93, 0.0, 0.0]
+const K66: [f32; 6] = [0.78, 0.0, 0.0, 0.97, 1.0, 0.0]
+const K67: [f32; 12] = [0.0, 0.0, 0.0, 0.13, -0.8, 0.0, 0.52, -0.8, 0.0, 1.0, 0.0, 0.0]
+const K68: [f32; 15] = [0.0, 0.0, 0.0, 0.13, 1.4, 0.0, 0.52, 1.3, 0.0, 0.62, 0.3, 0.0, 1.0, 0.0, 0.0]
+const K69: [f32; 9] = [0.68, 0.0, 0.0, 0.7, 0.25, 0.0, 0.8, 0.0, 0.0]
+const K70: [f32; 18] = [0.0, 0.0, 0.0, 0.13, 0.8, 0.0, 0.5, 0.76, 0.0, 0.6, -0.24, 0.0, 0.84, -0.24, 0.0, 1.0, 0.0, 0.0]
+const K71: [f32; 15] = [0.0, 0.0, 0.0, 0.13, 0.3, 0.0, 0.5, 0.3, 0.0, 0.62, 0.05, 0.0, 1.0, 0.0, 0.0]
+const K72: [f32; 15] = [0.0, 0.0, 0.0, 0.13, 0.3, 0.0, 0.5, 0.28, 0.0, 0.6, 0.06, 0.0, 1.0, 0.0, 0.0]
+
+/// How long each reload takes, in seconds.
+pub const TAKES: [f32; 6] = [2.3, 2.5, 2.9, 2.0, 2.4, 3.0]
+const MAG: u64 = 10
+const SLIDE: u64 = 22
+const LEFT: u64 = 34
+const LEVER: u64 = 46
+const MAGL: u64 = 58
+const RIGHT: u64 = 70
+const FRESH: u64 = 82
+const SPARE: u64 = 94
+pub const LEFT_HAND: u64 = 120
+pub const FRAME: u64 = 132
+
+priv fn still(mut o: [f32], at: u64) { swivel(mut o, at, v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0)) }
+
+pub fn reload(mut o: [f32], gun: u64, f: f32, low: f32) {
+    let none = v3(0.0, 0.0, 0.0)
+    for i in 0..6u64 { o[i] = 0.0 }
+    o[6] = low
+    o[7] = low
+    o[8] = 0.0
+    for i in 0..8u64 { still(mut o, MAG + i * 12) }
+    let home = key3(gun.to_f32(), K0)
+    let stand: f32 = if gun == 0 || gun == 2 || gun == 3 { 1.35 } else { 0.0 }
+    swivel(mut o, LEFT, home, v3(0.0, 0.0, stand), none)
+    if gun == 4 {
+        swivel(mut o, LEVER, home, none, none)
+        swivel(mut o, MAGL, home, none, none)
+    }
+    swivel(mut o, LEFT_HAND, home, none, none)
+    still(mut o, FRAME)
+    if f <= 0.0 || f >= 1.0 { return }
+    let s = f * TAKES[gun]
+    if gun == 0 { amp_fire(mut o, f, s) }
+    if gun == 1 { street_riot(mut o, f, s) }
+    if gun == 2 { bass_cannon(mut o, f, s) }
+    if gun == 3 { cyber_pulse(mut o, f, s) }
+    if gun == 4 { dual_sync(mut o, f, s) }
+    if gun == 5 { synth_wave(mut o, f, low) }
+    if o[6] == 1.0 && gun != 5 { o[7] = 1.0 }
+    let near = key1(f, K1)
+    o[0] -= 0.9 * near
+    o[1] += 0.35 * near
+    o[2] += 0.5 * near
+}
+
+priv fn hold_at(mut o: [f32], off: V3, turn: V3) {
+    o[0] = off.x
+    o[1] = off.y
+    o[2] = off.z
+    o[3] = turn.x
+    o[4] = turn.y
+    o[5] = turn.z
+}
+
+/// Twist the drum out, rip it away, twist a new one in, palm slap, rack the handle.
+priv fn amp_fire(mut o: [f32], f: f32, s: f32) {
+    let none = v3(0.0, 0.0, 0.0)
+    let c = v3(2.05, -1.46, 0.0)
+    let h = key3(f, K2)
+    swivel(mut o, LEFT, h, key3(f, K3), none)
+    let q = less(h, v3(2.05, -2.74, -0.15))
+    let tw = key1(f, K4)
+    if f >= 0.115 {
+        if f < 0.25 { swivel(mut o, MAG, q, v3(tw, 0.0, 0.0), c) } else {
+            swivel(mut o, MAG, v3(-0.9, -2.72, -2.45), v3(tw, 0.0, 0.0), c)
+            fling(mut o, SPARE, s - 0.25 * TAKES[0], v3(-5.0, -1.0, -7.0), v3(3.0, 2.0, 1.0), c)
+            chain(mut o, MAG, MAG, SPARE)
+        }
+    }
+    if f > 0.36 && f < 0.625 {
+        o[8] = 1.0
+        swivel(mut o, FRESH, q, v3(key1(f, K5), 0.0, 0.0), c)
+    }
+    if f >= 0.625 {
+        still(mut o, MAG)
+        o[6] = 1.0
+    }
+    swivel(mut o, SLIDE, v3(key1(f, K6), 0.0, 0.0), none, none)
+    hold_at(mut o,
+        v3(key1(f, K7), key1(f, K8) + bump(f, 0.615, 0.67) * 0.22 + bump(f, 0.69, 0.73) * 0.14, 0.0),
+        v3(key1(f, K9), key1(f, K10), key1(f, K11) + bump(f, 0.62, 0.68) * 0.10 + bump(f, 0.69, 0.74) * 0.07 - bump(f, 0.86, 0.93) * 0.06))
+}
+
+/// Lever, barrels drop open, spent canisters fall out, a new pair goes in, snapped shut with a flick.
+priv fn street_riot(mut o: [f32], f: f32, s: f32) {
+    let none = v3(0.0, 0.0, 0.0)
+    let hinge = v3(2.6333, 0.1667, 0.0)
+    let c = v3(3.11, -0.95, 0.0)
+    let open = key1(f, K12)
+    swivel(mut o, SLIDE, none, v3(0.0, 0.0, open), hinge)
+    let seat = through(o, SLIDE, v3(3.11, -1.90, 0.0))
+    let grab = through(o, SLIDE, v3(4.5, -0.5889, 0.0))
+    let away = v3(-3.4, -7.4, -5.2)
+    swivel(mut o, LEVER, none, v3(0.0, 0.0, key1(f, K13)), v3(0.45, 1.05, 0.0))
+    let home = v3(4.5, -0.5889, 0.0)
+    let t: [f32; 60] = [0.0, home.x, home.y, home.z, 0.0, 0.16, grab.x, grab.y, grab.z, 0.0, 0.22, grab.x, grab.y - 0.5, grab.z - 0.6, 0.0,
+        0.34, away.x, away.y, away.z, 1.0, 0.38, away.x, away.y, away.z, 0.0, 0.50, seat.x - 0.5, seat.y - 2.6, seat.z - 0.6, 2.0,
+        0.57, seat.x, seat.y, seat.z, 1.0, 0.62, seat.x, seat.y, seat.z, 0.0, 0.68, grab.x, grab.y, grab.z, 0.0,
+        0.72, home.x, home.y, home.z, 1.0, 1.0, home.x, home.y, home.z, 0.0, 1.1, home.x, home.y, home.z, 0.0]
+    let h = key3(f, t)
+    swivel(mut o, LEFT, h, v3(0.0, 0.0, if f > 0.09 && f < 0.72 { open * 0.9 } else { 0.0 }), none)
+    swivel(mut o, MAG, none, v3(0.0, 0.0, open), hinge)
+    if f >= 0.205 && f < 0.57 {
+        fling(mut o, SPARE, s - 0.205 * TAKES[1], v3(-3.5, -1.5, -0.8), v3(0.4, 0.2, -2.6), c)
+        chain(mut o, MAG, SLIDE, SPARE)
+    }
+    if f > 0.35 && f < 0.57 {
+        o[8] = 1.0
+        swivel(mut o, FRESH, less(h, seat), none, none)
+        chain(mut o, FRESH, FRESH, SLIDE)
+        swivel(mut o, SPARE, none, v3(0.0, key1(f, K14), 0.0), c)
+        chain(mut o, FRESH, FRESH, SPARE)
+    }
+    if f >= 0.57 { o[6] = 1.0 }
+    hold_at(mut o,
+        v3(key1(f, K15), key1(f, K16) + bump(f, 0.565, 0.62) * 0.2, key1(f, K17)),
+        v3(key1(f, K18), key1(f, K19), key1(f, K20) + bump(f, 0.565, 0.62) * 0.07))
+}
+
+/// Unscrew the back tank, slide in a full one, lock it, then crank up the pressure.
+priv fn bass_cannon(mut o: [f32], f: f32, s: f32) {
+    let none = v3(0.0, 0.0, 0.0)
+    let c = v3(-2.74, 1.24, 0.0)
+    let grab = v3(-3.44, -0.01, -0.2)
+    let q = key3(f, K21)
+    let q2 = key3(f, K22)
+    let a = key1(f, K23)
+    let cw = v3(-2.80 + std.f32.cos(a) * 0.78, 2.90, 0.0 - std.f32.sin(a) * 0.78)
+    let h = if f < 0.12 { key3(f, K24) } else { if f < 0.355 { plus(grab, q) } else { if f < 0.555 { plus(grab, q2) } else {
+        let t: [f32; 25] = [0.555, grab.x, grab.y, grab.z, 0.0, 0.62, grab.x, grab.y, grab.z, 0.0, 0.675, cw.x, cw.y, cw.z, 0.0, 0.88, cw.x, cw.y, cw.z, 0.0, 1.0, 2.5952, -1.0476, 0.0, 0.0]
+        key3(f, t)
+    } } }
+    swivel(mut o, LEFT, h, key3(f, K25), none)
+    if f < 0.30 { swivel(mut o, MAG, q, v3(key1(f, K26), 0.0, 0.0), c) } else {
+        swivel(mut o, MAG, key3(0.30, K27), v3(-1.2, 0.0, 0.0), c)
+        fling(mut o, SPARE, s - 0.30 * TAKES[2], v3(-7.0, -2.0, -5.0), v3(1.0, 0.5, 2.0), c)
+        chain(mut o, MAG, MAG, SPARE)
+    }
+    if f > 0.355 && f < 0.55 {
+        o[8] = 1.0
+        swivel(mut o, FRESH, q2, v3(1.2, 0.0, 0.0), c)
+    }
+    if f >= 0.55 {
+        swivel(mut o, MAG, none, v3(key1(f, K28), 0.0, 0.0), c)
+        o[6] = 1.0
+    }
+    swivel(mut o, SLIDE, none, v3(0.0, a, 0.0), v3(-2.80, 1.95, 0.0))
+    hold_at(mut o,
+        v3(key1(f, K29), key1(f, K30), key1(f, K31) - bump(f, 0.545, 0.60) * 0.35),
+        v3(key1(f, K32), key1(f, K33), key1(f, K34) - bump(f, 0.545, 0.6) * 0.08 + (if f > 0.67 && f < 0.88 { std.f32.sin(a) * 0.025 } else { 0.0 })))
+}
+
+/// Lock the handle back, the empty falls free while the next is already coming, slap it home.
+priv fn cyber_pulse(mut o: [f32], f: f32, s: f32) {
+    let none = v3(0.0, 0.0, 0.0)
+    let c = v3(2.62, -1.90, 0.0)
+    let h = key3(f, K35)
+    swivel(mut o, LEFT, h, key3(f, K36), none)
+    swivel(mut o, SLIDE, v3(key1(f, K37), 0.0, 0.0), none, none)
+    let d = above(s - 0.195 * TAKES[3], 0.0)
+    if f >= 0.195 {
+        swivel(mut o, MAG, v3(-0.12 * below(d * 6.0, 1.0), 0.0, 0.0), none, none)
+        swivel(mut o, SPARE, v3(-1.65 * d, 0.0 - DROP2 * d * d - 2.2 * d, 0.0 - d), v3(0.5 * d, 0.3 * d, -1.3 * d), c)
+        chain(mut o, MAG, MAG, SPARE)
+    }
+    if f > 0.26 && f < 0.47 {
+        o[8] = 1.0
+        swivel(mut o, FRESH, less(h, v3(3.04, -3.25, 0.0)), v3(0.0, 0.0, key1(f, K38)), v3(2.35, -0.6, 0.0))
+    }
+    if f >= 0.47 {
+        still(mut o, MAG)
+        o[6] = 1.0
+    }
+    hold_at(mut o,
+        v3(key1(f, K39), key1(f, K40) + bump(f, 0.465, 0.52) * 0.25 - bump(f, 0.655, 0.72) * 0.2, 0.0),
+        v3(key1(f, K41), key1(f, K42), key1(f, K43) + bump(f, 0.465, 0.52) * 0.10 - bump(f, 0.655, 0.72) * 0.10))
+}
+
+/// o[at], as seen from inside the right gun's own motion.
+priv fn apart(mut o: [f32], at: u64) {
+    let k = FRAME
+    let n = SPARE
+    for r in 0..3u64 {
+        for c in 0..3u64 { o[n + r * 4 + c] = o[k + c * 4 + r] }
+    }
+    let x = o[k + 3]
+    let y = o[k + 7]
+    let z = o[k + 11]
+    for r in 0..3u64 { o[n + r * 4 + 3] = 0.0 - (o[n + r * 4] * x + o[n + r * 4 + 1] * y + o[n + r * 4 + 2] * z) }
+    chain(mut o, at, SPARE, at)
+}
+
+/// Each pistol jumps on its own when it fires: muzzle up, wrist back, slide open.
+pub fn kickback(mut o: [f32], left: f32, right: f32) {
+    let none = v3(0.0, 0.0, 0.0)
+    let wrist = v3(-1.0, -1.4, 0.0)
+    swivel(mut o, FRAME, v3(-0.95 * right, 0.10 * right, 0.0), v3(0.05 * right, 0.0, 0.46 * right), wrist)
+    swivel(mut o, SLIDE, v3(-1.15 * right, 0.0, 0.0), none, none)
+    swivel(mut o, MAGL, v3(-0.95 * left, 0.10 * left, 0.0), v3(-0.05 * left, 0.0, 0.46 * left), wrist)
+    chain(mut o, LEFT, LEFT, MAGL)
+    swivel(mut o, LEVER, v3(-1.15 * left, 0.0, 0.0), none, none)
+    chain(mut o, LEVER, LEFT, LEVER)
+    apart(mut o, LEFT)
+    apart(mut o, LEVER)
+    for i in 0..12u64 {
+        o[MAGL + i] = o[LEFT + i]
+        o[LEFT_HAND + i] = o[LEFT + i]
+    }
+}
+
+/// Where one pistol is at moment `e` of its own turn and `f` of the whole reload. `q` is 1 on the right, -1 on the left.
+priv fn pistol(mut o: [f32], at: u64, base: V3, q: f32, e: f32, f: f32) {
+    // Flick up together; dip to the belt one at a time; then both lie on their sides and are cocked.
+    let y = key1(f, K44) + key1(e, K45)
+    let x = key1(e, K46)
+    let z = key1(e, K47) + key1(f, K48)
+    let tip = key1(f, K49) + key1(e, K50) + key1(f, K51)
+    let cant = key1(e, K52) - key1(f, K53)
+    let snap = bump(f, if q > 0.0 { 0.775 } else { 0.835 }, if q > 0.0 { 0.82 } else { 0.88 })
+    swivel(mut o, at, plus(base, v3(x - 0.40 * snap, y, q * z)), v3(q * cant, 0.0, tip + 0.16 * snap), v3(-0.45, -1.0, 0.0))
+}
+
+/// Both empties drop out, one pistol goes down on a fresh magazine and then the other,
+/// and the two are turned on their sides and cocked, right, left.
+priv fn dual_sync(mut o: [f32], f: f32, s: f32) {
+    let none = v3(0.0, 0.0, 0.0)
+    let home = v3(0.1, 0.0, -2.7)
+    let c = v3(-0.3, -2.2, 0.0)
+    let k: u64 = 0
+    while k < 2 {
+        let e: f32 = if k == 0 { f } else { f - 0.22 }
+        let q: f32 = if k == 0 { 1.0 } else { -1.0 }
+        let base = if k == 0 { none } else { home }
+        let gun = if k == 0 { FRAME } else { LEFT }
+        let hand = if k == 0 { RIGHT } else { LEFT_HAND }
+        let mag = if k == 0 { MAG } else { MAGL }
+        pistol(mut o, gun, base, q, e, f)
+        for i in 0..12u64 { o[hand + i] = o[gun + i] }
+        if f >= 0.055 && e < 0.20 {
+            let d = (f - 0.055) * TAKES[4]
+            swivel(mut o, mag, plus(base, v3(0.5 * d, 0.3 - 1.0 * d - DROP2 * d * d, q * 0.7 * d)), v3(q * 0.9 * d, 0.0, -3.0 * d), c)
+        } else {
+            // The fresh one waits on the belt, just where the pistol comes down.
+            if e >= 0.20 && e < 0.285 { pistol(mut o, mag, base, q, 0.285, f) } else { for i in 0..12u64 { o[mag + i] = o[gun + i] } }
+        }
+        let slide = if k == 0 { SLIDE } else { LEVER }
+        let t: f32 = if k == 0 { f } else { f - 0.06 }
+        swivel(mut o, slide, v3(key1(t, K54) - 0.4 * bump(f, 0.05, 0.10), 0.0, 0.0), none, none)
+        if k == 1 { chain(mut o, LEVER, LEFT, LEVER) }
+        k += 1
+    }
+    apart(mut o, MAG)
+    apart(mut o, RIGHT)
+    apart(mut o, LEFT)
+    apart(mut o, LEVER)
+    apart(mut o, MAGL)
+    apart(mut o, LEFT_HAND)
+    if f >= 0.20 { o[6] = 1.0 }
+    hold_at(mut o,
+        v3(key1(f, K55), key1(f, K56), 0.0),
+        v3(0.0, key1(f, K57), 0.0))
+}
+
+/// Rock the box out, the next one in, then the right hand works the bolt while the barrel charges up.
+priv fn synth_wave(mut o: [f32], f: f32, low: f32) {
+    let none = v3(0.0, 0.0, 0.0)
+    let rock = v3(2.35, -0.1, 0.0)
+    let h = key3(f, K58)
+    swivel(mut o, LEFT, h, key3(f, K59), none)
+    let q = less(h, v3(2.03, -1.71, 0.0))
+    if f >= 0.14 {
+        if f < 0.355 { swivel(mut o, MAG, q, v3(0.0, 0.0, key1(f, K60)), rock) } else { swivel(mut o, MAG, v3(0.0, -60.0, 0.0), none, none) }
+    }
+    if f > 0.36 && f < 0.49 {
+        o[8] = 1.0
+        swivel(mut o, FRESH, q, v3(0.0, 0.0, key1(f, K61)), rock)
+    }
+    if f >= 0.49 {
+        still(mut o, MAG)
+        o[6] = 1.0
+    }
+    let lift = key1(f, K62)
+    let back = key1(f, K63)
+    swivel(mut o, SLIDE, v3(back, 0.0, 0.0), v3(lift, 0.0, 0.0), v3(0.0, 0.86, 0.38))
+    // The hand follows the knob round.
+    let ky = 0.86 - 0.22 * std.f32.cos(lift) - 0.57 * std.f32.sin(lift)
+    let kz = 0.38 - 0.22 * std.f32.sin(lift) + 0.57 * std.f32.cos(lift)
+    let go = v3(1.33 + back - 0.45, ky + 0.95, kz - 0.10)
+    let reach = key1(f, K64)
+    let turn = key1(f, K65)
+    swivel(mut o, RIGHT, times(go, reach), v3(turn, 0.0, turn * 0.7), v3(0.1, -1.05, 0.55))
+    o[7] = low + (1.0 - low) * key1(f, K66)
+    hold_at(mut o,
+        v3(key1(f, K67), key1(f, K68) + bump(f, 0.485, 0.54) * 0.18, key1(f, K69)),
+        v3(key1(f, K70), key1(f, K71), key1(f, K72) + bump(f, 0.485, 0.54) * 0.06 - bump(f, 0.78, 0.84) * 0.03))
+}
+
+/// The sounds of a reload: gun, moment, which part of `synth` to play.
+const BEAT: [f32; 135] = [0.0, 0.17, 10.0, 0.0, 0.25, 12.0, 0.0, 0.62, 14.0, 0.0, 0.695, 15.0, 0.0, 0.785, 16.0, 0.0, 0.855, 17.0, 1.0, 0.07, 10.0, 1.0, 0.15, 19.0, 1.0, 0.22, 13.0, 1.0, 0.56, 14.0, 1.0, 0.72, 17.0, 2.0, 0.13, 10.0, 2.0, 0.19, 11.0, 2.0, 0.27, 13.0, 2.0, 0.55, 14.0, 2.0, 0.61, 11.0, 2.0, 0.7, 18.0, 2.0, 0.77, 18.0, 2.0, 0.84, 18.0, 2.0, 0.9, 20.0, 3.0, 0.09, 16.0, 3.0, 0.2, 10.0, 3.0, 0.47, 14.0, 3.0, 0.655, 17.0, 3.0, 0.74, 20.0, 4.0, 0.05, 10.0, 4.0, 0.07, 10.0, 4.0, 0.16, 21.0, 4.0, 0.285, 14.0, 4.0, 0.38, 21.0, 4.0, 0.505, 14.0, 4.0, 0.66, 21.0, 4.0, 0.73, 16.0, 4.0, 0.785, 17.0, 4.0, 0.8, 16.0, 4.0, 0.845, 17.0, 4.0, 0.95, 21.0, 5.0, 0.2, 10.0, 5.0, 0.27, 12.0, 5.0, 0.48, 14.0, 5.0, 0.62, 16.0, 5.0, 0.68, 16.0, 5.0, 0.78, 17.0, 5.0, 0.83, 10.0, 5.0, 0.9, 20.0]
+
+/// Which sound falls between two moments of a reload, or 99.
+pub fn beat(gun: u32, from: f32, to: f32) -> u32 {
+    let i: u64 = 0
+    while i < BEAT.len() {
+        if BEAT[i] == gun.to_f32() && BEAT[i + 1] > from && BEAT[i + 1] <= to { return BEAT[i + 2].to_u32() }
+        i += 3
+    }
+    99
+}
+
+test "every reload ends the way it began, with a full tank" {
+    let a: [f32; 144] = [0.0; 144]
+    let b: [f32; 144] = [0.0; 144]
+    for g in 0..6u64 {
+        reload(mut a, g, 0.0, 0.1)
+        reload(mut b, g, 0.9999, 0.1)
+        assert b[6] == 1.0
+        for i in 10..94u64 {
+            if i != 21 && i != 45 { assert std.f32.abs(a[i] - b[i]) < 0.02 }
+        }
+    }
+}
