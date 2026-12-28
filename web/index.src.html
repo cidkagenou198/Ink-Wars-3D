@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Ink battle</title>
-<meta name="claude:search" content="Ink battle is a turf war arcade game for one or two players on a phone or computer. Two round ink creatures, one orange and one blue, spray real flowing ink over a white tray and whoever covers more when time runs out wins. The liquid is a live fluid simulation written in the Blood language, drawn with ray traced reflections and soft shadows. Also: paint battle, splat game, fluid simulation game.">
+<meta name="claude:search" content="Ink battle is a turf war arcade game for one or two players on a phone or computer. Two round ink creatures, one orange and one blue, run, jump and spray real flowing ink over a white tray, seen in 3D from behind or from above, and whoever covers more when time runs out wins. The liquid is a live fluid simulation written in the Blood language, drawn with ray traced reflections and soft shadows. Also: paint battle, splat game, fluid simulation game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
 <style>
@@ -32,23 +32,30 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 .stick::after{content:"";position:absolute;inset:31px;border-radius:50%;background:#fff;transform:translate(var(--x,0),var(--y,0))}
 .wave{position:fixed;width:84px;height:84px;border-radius:50%;color:#fff;border:4px solid #fff;font-size:16px;padding:0;touch-action:none}
 .wave.off{opacity:.45}
+#j0,#j1{background:var(--paper);color:var(--ink);border-color:var(--ink)}
 #w0{right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--a)}
 #w1{background:var(--b);left:calc(18px + env(safe-area-inset-left,0px));top:calc(72px + env(safe-area-inset-top,0px));transform:rotate(180deg)}
-@media (orientation:landscape){.two #w0{right:auto;left:calc(50% - 104px)}#w1{left:auto;right:calc(18px + env(safe-area-inset-right,0px));top:auto;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:none}}
+#j0{right:calc(114px + env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+#j1{left:calc(114px + env(safe-area-inset-left,0px));top:calc(72px + env(safe-area-inset-top,0px));transform:rotate(180deg)}
+#map{position:fixed;inset:calc(68px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) auto auto;width:84px;height:auto;border:3px solid var(--paper);border-radius:10px;pointer-events:none}
+#split{position:fixed;background:var(--ink);pointer-events:none;inset:calc(50% - 2px) 0 auto;height:4px}
+@media (orientation:landscape){#split{inset:0 auto 0 calc(50% - 2px);width:4px;height:auto}.two #j0{right:auto;left:calc(50% - 200px)}#j1{left:auto;right:calc(114px + env(safe-area-inset-right,0px));top:auto;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:none}.two #w0{right:auto;left:calc(50% - 104px)}#w1{left:auto;right:calc(18px + env(safe-area-inset-right,0px));top:auto;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:none}}
 #count{position:fixed;inset:0;display:grid;place-items:center;font:400 clamp(110px,30vmin,220px)/1 var(--show);color:var(--ink);pointer-events:none}
 </style>
-<canvas id="c" aria-label="The ink tray"></canvas>
+<canvas id="c" aria-label="The ink tray"></canvas><div id="split" hidden></div><canvas id="map" aria-label="Map" hidden></canvas>
 <div id="hud">
  <div id="bar" role="img" aria-label="Share of the tray"><i id="ba"></i><i id="bb"></i><b id="na">0%</b><b id="nb">0%</b><span id="clock">1:15</span></div>
  <button id="pause" aria-label="Pause" hidden><svg viewBox="0 0 20 20"><path d="M4 2h4v16H4zM12 2h4v16h-4z"/></svg></button>
 </div>
 <button class="wave" id="w0" hidden>Wave</button><button class="wave" id="w1" hidden>Wave</button>
+<button class="wave" id="j0" hidden>Jump</button><button class="wave" id="j1" hidden>Jump</button>
 <div id="count" hidden aria-live="assertive"></div>
 <style>
-#panel{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(440px,100% - 24px);max-height:calc(100% - 90px);overflow:auto;background:var(--paper);color:var(--ink);border-radius:28px;padding:22px}
+#panel{position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(440px,100% - 24px);max-height:calc(100% - 90px);overflow:auto;background:var(--paper);color:var(--ink);border-radius:28px;padding:22px}
 h1{font:400 clamp(34px,10vw,46px)/1.05 var(--show);margin:0 0 6px}
 #panel p{margin:0 0 16px}
 fieldset{border:0;padding:0;margin:0 0 14px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+fieldset.half{grid-template-columns:repeat(2,minmax(0,1fr))}
 legend{padding:0 0 6px;font-weight:800}
 fieldset label{position:relative;cursor:pointer}
 fieldset input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
@@ -58,7 +65,7 @@ fieldset input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2p
 .row{display:flex;gap:8px}
 #go{flex:1;background:var(--a);color:#2a0913;border-radius:18px;min-height:58px;font-size:20px}
 #quit,#snd{background:#f0dfd4;border-radius:18px;padding:0 16px;min-height:58px}
-@media (max-height:520px){body:has(#panel:not([hidden])) #hud{visibility:hidden}#panel{max-height:calc(100% - 12px);bottom:50%;transform:translate(-50%,50%);width:min(620px,100% - 24px);padding:16px 20px}h1{font-size:30px}#panel p{margin-bottom:10px}fieldset{margin-bottom:10px}}
+@media (max-height:520px){body:has(#panel:not([hidden])) #hud{visibility:hidden}#panel{max-height:calc(100% - 12px);bottom:50%;transform:translate(-50%,50%);width:min(620px,100% - 24px);padding:16px 20px}h1{font-size:30px}#panel p{margin-bottom:8px;font-size:14px}fieldset{margin-bottom:8px}legend{padding-bottom:3px}fieldset span{min-height:44px}#go,#quit,#snd{min-height:46px}#panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}#panel[hidden]{display:none}h1,#sub,.row{grid-column:1/-1}#opp span{font-size:13px}}
 </style>
 <section id="panel" aria-labelledby="ttl">
  <h1 id="ttl">Ink battle</h1>
@@ -68,12 +75,16 @@ fieldset input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2p
   <label><input type="radio" name="opp" id="o2" value="2" checked><span>Medium</span></label>
   <label><input type="radio" name="opp" id="o3" value="3"><span>Hard</span></label>
   <label><input type="radio" name="opp" id="o0" value="0"><span>2 players</span></label></fieldset>
+ <fieldset id="cams" class="half"><legend>Camera</legend>
+  <label><input type="radio" name="cam" id="c3" value="3" checked><span>3D, behind you</span></label>
+  <label><input type="radio" name="cam" id="c2" value="2"><span>From above</span></label></fieldset>
  <div class="row"><button id="go">Play</button><button id="quit" hidden>Quit</button><button id="snd" aria-pressed="true">Sound on</button></div>
 </section>
 <script id="fs" type="x-shader">#version 300 es
 precision highp float; precision highp int;
 uniform sampler2D F;             // from Blood: ink A, ink B, flow x, flow z
-uniform vec2 N, res, shift;      // grid size, pixels, camera offset
+uniform vec2 N, res, shift, org;  // grid size, pixels, camera offset, corner of this view
+uniform float flip;              // -1 turns the view round for a player facing you
 uniform vec3 eye, cx, cy, cz;
 uniform float tanf;
 uniform vec4 S[41];              // spheres: 5 domes, 2 bodies, 2 nozzles, then flying ink
@@ -150,11 +161,15 @@ vec3 body(int i,vec3 n,out float mir){
     float g=sin(n.x*7.+1.)*sin(n.y*6.+n.z*5.)+.5*sin(n.z*11.+n.x*6.);
     c=mix(c,r,smoothstep(-.12,.12,g-1.5+q.w*2.6));
     for(int k=-1;k<=1;k+=2){
-      vec3 ey=normalize(d*.62+s*.46*float(k)+vec3(0.,.72,0.));
+      vec3 ey=normalize(d*.62+s*.46*float(k)+vec3(0,.72,0));
       float a=dot(n,ey), p=dot(n,normalize(ey+d*.16));
       c=mix(c,vec3(.92),smoothstep(.925,.94,a));
       c=mix(c,vec3(.008),smoothstep(.972,.982,p));
     }
+    // A little window in the back shows how full the tank is.
+    float w=dot(n,normalize(vec3(-d.x,.55,-d.z)));
+    vec3 tank=n.y<.12+q.z*.72?c*1.5+.04:vec3(.02);
+    c=mix(c,vec3(.9),smoothstep(.835,.85,w)); c=mix(c,tank,smoothstep(.885,.9,w));
     c=mix(c,vec3(1.),f.x*.8);
   } else if(i<9){ vec4 q=pl[i-7]; float a=dot(n,normalize(vec3(q.x,.35,q.y))); c=mix(TILE,vec3(.012),smoothstep(.62,.68,a)); }
   return c;
@@ -167,15 +182,24 @@ vec3 bounce(vec3 p,vec3 d,int from){ // what a mirror ray sees
   return room(d);
 }
 void main(){
-  vec2 s=(gl_FragCoord.xy*2.-res)/res.y-shift;
+  vec2 s=((gl_FragCoord.xy-org)*2.-res)/res.y*flip-shift;
   vec3 d=normalize(cz+(cx*s.x+cy*s.y)*tanf), o=eye, col;
   int id; float t=ball(o,d,-1,id);
-  // March the liquid surface between two flat lids.
-  float t0=(4.1-o.y)/d.y; vec2 g0=o.xz+d.xz*t0; float t1=(-3.-o.y)/d.y, a=t0, st=(edge(g0)<-6.?.34:.17)/-d.y, pr=a, dh=1.; bool got=false;
-  if(edge(g0)<-6.){ a=(3.2-o.y)/d.y; pr=a; }
-  for(int i=0;i<44;i++){ vec3 p=o+d*a; float h=p.y-surf(p.xz);
-    if(h<0.){ a=mix(pr,a,dh/(dh-h)); got=true; break; } dh=h; pr=a; a+=st; }
-  if(!got) a=t1;
+  // March the liquid surface, only where the ray is over the tray and near its height.
+  float a=1e5; bool sky=d.y>-.002, got=false;
+  if(!sky){
+    float dy=-d.y, t0=(o.y-4.1)/dy, t1=(o.y+3.)/dy, tf=o.y/dy;
+    vec2 hs=N*.5+5.2, v=1./(d.xz+vec2(1e-6)), k0=(N*.5-hs-o.xz)*v, k1=(N*.5+hs-o.xz)*v, lo=min(k0,k1), hi=max(k0,k1);
+    t0=max(max(t0,0.),max(lo.x,lo.y)); float te=min(t1,min(hi.x,hi.y)); a=t1;
+    if(t0<te&&t0<t){
+      float ti=(o.y-3.3)/dy; bool inside=edge(o.xz+d.xz*ti)<-.1&&edge(o.xz+d.xz*tf)<-.1;
+      if(inside){ t0=ti; te=tf+.01; a=tf; }
+      float b=t0, pr=t0, dh=1.;
+      for(int i=0;i<80;i++){ vec3 p=o+d*b; float h=p.y-surf(p.xz);
+        if(h<0.){ a=mix(pr,b,dh/(dh-h)); got=true; break; }
+        if(b>=te) break; dh=h; pr=b; b=min(te,b+min((inside?.34:.17)/dy,.4+.011*b)); }
+    }
+  }
   if(id>=0&&t<a){
     vec3 p=o+d*t, n=(p-S[id].xyz)/S[id].w; float m; vec3 c=body(id,n,m);
     float nl=max(dot(n,L),0.), sh=nl>0.?shade(p+n*.05,id):0.;
@@ -183,15 +207,16 @@ void main(){
     col=c*(vec3(.34,.32,.33)*(.6+.4*n.y)+gl*.8+vec3(1.15,1.1,1.02)*nl*sh);
     float fr=m+(1.-m)*pow(1.-clamp(-dot(d,n),0.,1.),5.);
     col=mix(col,bounce(p+n*.02,reflect(d,n),id)*(id<5?vec3(.97,.95,.96):vec3(1.)),fr);
-  } else {
+  } else if(sky){ col=room(d)*vec3(.55,.5,.52); }
+  else {
     vec3 p=o+d*a; float e=edge(p.xz);
     float q=.45, h0=surfs(p.xz); 
-    vec3 n=normalize(vec3(h0-surfs(p.xz+vec2(q,0.)),q,h0-surfs(p.xz+vec2(0.,q))));
+    vec3 n=normalize(vec3(h0-surfs(p.xz+vec2(q,0)),q,h0-surfs(p.xz+vec2(0,q))));
     vec3 c; float f0=.045, wet=0.;
     if(e<=0.){
       vec4 k=cubic(p.xz+.5); float h=k.x+k.y; vec2 fl=k.zw;
       vec2 g=abs(fract(p.xz/16.)-.5)*16.; float line=smoothstep(.0,.28,min(8.-g.x,8.-g.y)); 
-      c=TILE*mix(.80,1.,line);
+      line=mix(line,.93,smoothstep(50.,150.,a)*(1.-step(3.,o.y/90.))); c=TILE*mix(.80,1.,line);
       wet=smoothstep(.2,.42,h);
       n=normalize(n+vec3(fl.x,0.,fl.y)*.55*wet); // moving ink tilts, so reflections ripple
       vec3 ink=dye(k.x,k.y); ink=mix(ink,ink*ink*.9+ink*.28,clamp(h-.55,0.,1.)*.55);
@@ -205,6 +230,7 @@ void main(){
     vec3 r=reflect(d,n); r.y=abs(r.y);
     float fr=f0+(1.-f0)*pow(1.-clamp(-dot(d,n),0.,1.),5.);
     if(e<5.4) col=mix(col,bounce(p+n*.03,r,-1)*mix(.75,1.,sh),fr*mix(.75,1.15,wet));
+    if(e>=5.4) col=mix(col,room(vec3(d.x,.0,d.z))*vec3(.55,.5,.52),1.-exp(-max(a-120.,0.)*.0035)*1.);
     for(int i=0;i<2;i++){ // the tank ring round each player
       if(S[5+i].w<4.) continue;
       vec2 v=p.xz-S[5+i].xz; float l=length(v);
@@ -222,12 +248,12 @@ void main(){
 <script>
 {
 const $=i=>document.getElementById(i),calm=matchMedia('(prefers-reduced-motion:reduce)').matches,touch=matchMedia('(pointer:coarse)').matches;
-const fail=t=>{$('ttl').textContent='Ink battle can’t start here';$('sub').textContent=t;$('opp').hidden=$('go').hidden=$('snd').hidden=true};
+const fail=t=>{$('ttl').textContent='Ink battle can’t start here';$('sub').textContent=t;$('opp').hidden=$('cams').hidden=$('go').hidden=$('snd').hidden=true};
 const bytes=Uint8Array.from(atob('@@WASM@@'),c=>c.charCodeAt(0));
 
 /* ---- Blood engine: this page owns the buffers, Blood does all the physics and rules ---- */
 let W,P,nx,ny,n;
-const len=()=>({g:360,s:8,inp:8,u:n,v:n,p:n,a:n,b:n,t:n,w:n,m:n,out:n*4});
+const len=()=>({g:360,s:8,inp:10,u:n,v:n,p:n,a:n,b:n,t:n,w:n,m:n,out:n*4});
 const view=k=>new (k==='s'?Uint32Array:Float32Array)(W.memory.buffer,P[k][0],P[k][1]);
 const args=k=>k.split(' ').flatMap(x=>P[x]);
 const start=secs=>W.ink_new(...args('g s u v p a b m'),nx,ny,secs,(Math.random()*4e9)>>>0);
@@ -244,7 +270,7 @@ function setupGL(){
   gl.attachShader(pr,mk(gl.FRAGMENT_SHADER,$('fs').textContent.trim()));
   gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS)&&!gl.isContextLost())throw Error(gl.getProgramInfoLog(pr));
   gl.useProgram(pr);loc={};
-  for(const k of ['N','res','shift','eye','cx','cy','cz','tanf','S','own','cnt','pl','pf'])loc[k]=gl.getUniformLocation(pr,k);
+  for(const k of ['N','res','org','flip','shift','eye','cx','cy','cz','tanf','S','own','cnt','pl','pf'])loc[k]=gl.getUniformLocation(pr,k);
   gl.bindVertexArray(gl.createVertexArray());tex=null;
 }
 function setupTex(){
@@ -270,59 +296,91 @@ function size(){
   const a=Math.max(1,Math.round(w*k)),b=Math.max(1,Math.round(h*k));if(cv.width!==a||cv.height!==b){cv.width=a;cv.height=b}
 }
 const sp=new Float32Array(164),ow=new Float32Array(41);let shake=0;
+/* The chase camera: follows the back of a player and looks a little ahead. */
+const eyes=[{},{}];
+function chase(k,ex,vw,vh){
+  const g=view('g'),o=16+k*24,c=eyes[k],x=g[o]+g[o+2]*ex,z=g[o+1]+g[o+3]*ex,up=g[o+19];
+  if(c.x===undefined){c.x=x;c.z=z;c.up=0;c.yaw=Math.atan2(g[o+4],-g[o+5])}
+  if(g[o+8]<=0){const f=Math.hypot(x-c.x,z-c.z)>40?1:.3;c.x+=(x-c.x)*f;c.z+=(z-c.z)*f;c.up+=(up-c.up)*.12}
+  const fx=Math.sin(c.yaw),fz=-Math.cos(c.yaw),as=vw/vh,tf=Math.max(.5,Math.min(.78,.46/as)),D=as<.8?31:33,H=19+c.up*.55;
+  const eye=[c.x-fx*D,H,c.z-fz*D],at=[c.x+fx*17,2+c.up*.4,c.z+fz*17];
+  let zz=at.map((v,i)=>v-eye[i]);const l=Math.hypot(...zz);zz=zz.map(v=>v/l);
+  const cx=[-fz,0,fx],cy=[cx[1]*zz[2]-cx[2]*zz[1],cx[2]*zz[0]-cx[0]*zz[2],cx[0]*zz[1]-cx[1]*zz[0]];
+  return{eye,cx,cy,cz:zz,tf,shift:[0,0]};
+}
+const deep=()=>cam3&&mode!=='menu',tall=()=>innerHeight>innerWidth;
+let mapT=0,img;const mc=$('map').getContext('2d');
+function chart(now){
+  if($('map').hidden||now-mapT<100&&now>mapT)return;mapT=now;const e=$('map');
+  if(e.width!==nx||e.height!==ny||!img){e.width=nx;e.height=ny;img=mc.createImageData(nx,ny)}
+  const o=view('out'),d=img.data;for(let i=0,j=0;i<n;i++,j+=4){const a=o[j],b=o[j+1],c=a+b<.3?[240,232,222]:a>b?[255,90,28]:[39,71,232];d[j]=c[0];d[j+1]=c[1];d[j+2]=c[2];d[j+3]=255}
+  mc.putImageData(img,0,0);const g=view('g');mc.fillStyle='#2a0913';for(let i=0;i<5;i++){mc.beginPath();mc.arc(g[340+i*3],g[341+i*3],g[342+i*3],0,7);mc.fill()}
+  for(const k of [1,0]){const p=16+k*24;if(g[p+8]>0)continue;mc.save();mc.translate(g[p],g[p+1]);mc.rotate(Math.atan2(g[p+4],-g[p+5]));mc.beginPath();mc.moveTo(0,-15);mc.lineTo(11,11);mc.lineTo(0,5);mc.lineTo(-11,11);mc.closePath();mc.fillStyle=k?'#2747e8':'#ff5a1c';mc.fill();mc.lineWidth=4;mc.strokeStyle=k?'#fff':'#2a0913';mc.stroke();mc.restore()}
+}
 function draw(ex,now){
   if(gl.isContextLost())return;
   size();pack();const g=view('g');
-  gl.viewport(0,0,cv.width,cv.height);
   gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,nx,ny,gl.RGBA,gl.FLOAT,view('out'));
   const put=(i,x,y,z,r,o)=>{sp[i*4]=x;sp[i*4+1]=y;sp[i*4+2]=z;sp[i*4+3]=r;ow[i]=o};
   for(let i=0;i<5;i++)put(i,g[340+i*3],0,g[341+i*3],g[342+i*3]+.9,0);
   const pl=[],pf=[];
   for(let k=0;k<2;k++){const o=16+k*24,gone=g[o+8]>0,x=g[o]+g[o+2]*ex,z=g[o+1]+g[o+3]*ex,v=Math.hypot(g[o+2],g[o+3]),r=gone?0:4.7+Math.sin(now*.011+k*2)*.12*(1+v*2);
-    put(5+k,gone?-99:x,4.3,gone?-99:z,r,k);put(7+k,gone?-99:x+g[o+4]*5.1,4.1,gone?-99:z+g[o+5]*5.1,gone?0:1.9,k);
+    const up=g[o+19];
+    put(5+k,gone?-99:x,4.3+up,gone?-99:z,r,k);put(7+k,gone?-99:x+g[o+4]*5.1,4.1+up,gone?-99:z+g[o+5]*5.1,gone?0:1.9,k);
     pl.push(g[o+4],g[o+5],g[o+6],1-g[o+7]/4);pf.push(g[o+17],g[o+9]>0?1:0,g[o+11],now/1000%1000)}
   let c=9;for(let i=0;i<32;i++){const o=80+i*8;if(g[o+6]>0)put(c++,g[o]+g[o+3]*ex,Math.max(g[o+1]+g[o+4]*ex,.4),g[o+2]+g[o+5]*ex,g[o+6],g[o+7])}
   const j=shake*shake*.012;shake*=.9;
-  gl.uniform2f(loc.N,nx,ny);gl.uniform2f(loc.res,cv.width,cv.height);
-  gl.uniform2f(loc.shift,cam.shift[0]+Math.sin(now*.09)*j,cam.shift[1]+Math.cos(now*.11)*j);
-  for(const k of ['eye','cx','cy','cz'])gl.uniform3fv(loc[k],cam[k]);
-  gl.uniform1f(loc.tanf,cam.tf);gl.uniform4fv(loc.S,sp);gl.uniform1fv(loc.own,ow);gl.uniform1i(loc.cnt,c);
+  gl.uniform2f(loc.N,nx,ny);gl.uniform4fv(loc.S,sp);gl.uniform1fv(loc.own,ow);gl.uniform1i(loc.cnt,c);
   gl.uniform4fv(loc.pl,pl);gl.uniform4fv(loc.pf,pf);
-  gl.drawArrays(gl.TRIANGLES,0,3);
+  const w=cv.width,h=cv.height,half=deep()&&two;
+  const rects=!half?[[0,0,w,h]]:tall()?[[0,0,w,h>>1],[0,h>>1,w,h-(h>>1)]]:[[0,0,w>>1,h],[w>>1,0,w-(w>>1),h]];
+  rects.forEach(([x,y,vw,vh],k)=>{
+    const q=deep()?chase(k,ex,vw,vh):cam;
+    gl.viewport(x,y,vw,vh);gl.uniform2f(loc.org,x,y);gl.uniform2f(loc.res,vw,vh);gl.uniform1f(loc.flip,facing(k)?-1:1);
+    gl.uniform2f(loc.shift,q.shift[0]+Math.sin(now*.09)*j,q.shift[1]+Math.cos(now*.11)*j);
+    for(const k of ['eye','cx','cy','cz'])gl.uniform3fv(loc[k],q[k]);
+    gl.uniform1f(loc.tanf,q.tf);gl.drawArrays(gl.TRIANGLES,0,3)});
+  chart(now);
 }
+// On a phone held upright the second player sits opposite, so their half is turned round.
+const facing=k=>k===1&&two&&deep()&&touch&&tall();
 
 /* ---- Sound: short bursts of filtered noise ---- */
-let ac,noise,loud=true,heard=[0,0,0,0,0,0],lastS=0;
+let ac,noise,loud=true,heard=[0,0,0,0,0,0,0],lastS=0;
 function wake(){try{if(!ac){ac=new AudioContext();noise=ac.createBuffer(1,ac.sampleRate*.5,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}ac.resume()}catch{}}
 function hiss(f0,f1,t,vol,q=1){if(!ac||!loud)return;const s=ac.createBufferSource(),f=ac.createBiquadFilter(),a=ac.createGain(),n=ac.currentTime;s.buffer=noise;s.playbackRate.value=.7+Math.random()*.6;f.type='lowpass';f.Q.value=q;f.frequency.setValueAtTime(f0,n);f.frequency.exponentialRampToValueAtTime(f1,n+t);a.gain.setValueAtTime(vol,n);a.gain.exponentialRampToValueAtTime(.001,n+t);s.connect(f).connect(a).connect(ac.destination);s.start(n);s.stop(n+t)}
 function tone(f0,f1,t,vol){if(!ac||!loud)return;const o=ac.createOscillator(),a=ac.createGain(),n=ac.currentTime;o.frequency.setValueAtTime(f0,n);o.frequency.exponentialRampToValueAtTime(f1,n+t);a.gain.setValueAtTime(vol,n);a.gain.exponentialRampToValueAtTime(.001,n+t);o.connect(a).connect(ac.destination);o.start(n);o.stop(n+t)}
 function sounds(now){
-  const s=view('s'),was=heard;heard=[...s.slice(0,6)];if(mode!=='play')return;
+  const s=view('s'),was=heard;heard=[...s.slice(0,7)];if(mode!=='play')return;
   if(s[4]>was[4]){hiss(1800,90,.5,.5,4);tone(320,50,.4,.3);if(!calm)shake=1.4}
   else if(s[5]>was[5])hiss(900,200,.4,.35,3);
   else if(s[3]>was[3])tone(520,180,.09,.16);
+  if(s[6]>was[6])tone(260,620,.16,.12);
   if(s[2]>was[2]&&now-lastS>70){lastS=now;hiss(1100+Math.random()*700,160,.11,.13,5)}
 }
 
 /* ---- Input: one thumb moves and sprays, a second tap or the button throws a wave ---- */
-const keys=new Set(),stick=[null,null],waveQ=[0,0],pads=[0,1].map(()=>{const e=document.createElement('div');e.className='stick';e.hidden=true;document.body.append(e);return e});
+const keys=new Set(),stick=[null,null],waveQ=[0,0],jumpQ=[0,0],pads=[0,1].map(()=>{const e=document.createElement('div');e.className='stick';e.hidden=true;document.body.append(e);return e});
+let look=null,looked=0;
 const who=(x,y)=>two&&(innerHeight>innerWidth?y<innerHeight/2:x>innerWidth/2)?1:0;
 cv.addEventListener('pointerdown',e=>{if(mode!=='play')return;e.preventDefault();const k=who(e.clientX,e.clientY);
-  if(stick[k]){waveQ[k]=8;return}
+  // In 3D the right half of the screen, or the mouse, turns the camera.
+  if(deep()&&!two&&!look&&(e.pointerType==='mouse'||e.clientX>innerWidth/2)){look={id:e.pointerId,x:e.clientX};try{cv.setPointerCapture(e.pointerId)}catch{}return}
+  if(stick[k]){if(!deep()||two)waveQ[k]=8;return}
   try{cv.setPointerCapture(e.pointerId)}catch{}
   stick[k]={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:0,y:0};const s=pads[k].style;s.left=e.clientX+'px';s.top=e.clientY+'px';s.setProperty('--x','0px');s.setProperty('--y','0px');pads[k].hidden=false});
-cv.addEventListener('pointermove',e=>{for(const k of [0,1]){const s=stick[k];if(!s||s.id!==e.pointerId)continue;
+cv.addEventListener('pointermove',e=>{if(look&&look.id===e.pointerId){eyes[0].yaw+=(e.clientX-look.x)*.0075;look.x=e.clientX;looked=45;return}for(const k of [0,1]){const s=stick[k];if(!s||s.id!==e.pointerId)continue;
   let x=e.clientX-s.ox,y=e.clientY-s.oy;const l=Math.hypot(x,y),R=46;
   if(l>R){const m=l-R;s.ox+=x/l*m*.35;s.oy+=y/l*m*.35;pads[k].style.left=s.ox+'px';pads[k].style.top=s.oy+'px';x*=R/l;y*=R/l}
   s.x=x/R;s.y=y/R;pads[k].style.setProperty('--x',x+'px');pads[k].style.setProperty('--y',y+'px')}});
-const drop=e=>{for(const k of [0,1])if(stick[k]&&(!e||stick[k].id===e.pointerId)){stick[k]=null;pads[k].hidden=true}};
+const drop=e=>{if(look&&(!e||look.id===e.pointerId))look=null;for(const k of [0,1])if(stick[k]&&(!e||stick[k].id===e.pointerId)){stick[k]=null;pads[k].hidden=true}};
 cv.addEventListener('pointerup',drop);cv.addEventListener('pointercancel',drop);
-for(const k of [0,1])$('w'+k).addEventListener('pointerdown',e=>{e.preventDefault();waveQ[k]=8});
+for(const k of [0,1]){$('w'+k).addEventListener('pointerdown',e=>{e.preventDefault();waveQ[k]=8});$('j'+k).addEventListener('pointerdown',e=>{e.preventDefault();jumpQ[k]=8})}
 document.addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('touchmove',e=>{if(e.target===cv)e.preventDefault()},{passive:false});
 addEventListener('keydown',e=>{if(e.code==='Escape'){mode==='play'?pause():mode==='paused'&&resume();return}
   if(mode!=='play')return;if(/^(Arrow|Space|Enter)/.test(e.code))e.preventDefault();if(e.repeat)return;keys.add(e.code);
-  if(e.code==='Space')waveQ[0]=8;if(e.code==='Enter')waveQ[two?1:0]=8});
+  if(e.code==='Space')jumpQ[0]=8;if(e.code==='KeyE')waveQ[0]=8;if(e.code==='Enter')waveQ[two?1:0]=8;if(e.code==='ShiftRight')jumpQ[two?1:0]=8});
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>{keys.clear();drop()});
 function input(){
   const I=view('inp');
@@ -332,13 +390,22 @@ function input(){
     if(k===0){x+=K('KeyD','KeyA');y+=K('KeyS','KeyW')}
     if(k===(two?1:0)){x+=K('ArrowRight','ArrowLeft');y+=K('ArrowDown','ArrowUp')}
     const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}else if(l<.18)x=y=0;
+    if(deep()){ // the stick is relative to the camera, which swings in behind you as you turn
+      if(s&&facing(k)){x=-x;y=-y}
+      const c=eyes[k],g=view('g'),o=16+k*24;if(c.yaw===undefined)c.yaw=Math.atan2(g[o+4],-g[o+5]);
+      if(g[o+8]>0)c.back=true;else if(c.back){c.back=false;c.yaw=Math.atan2(g[o+4],-g[o+5])}
+      if((x||y)&&!(k===0&&(look||looked>0)))c.yaw+=Math.sin(Math.atan2(g[o+4],-g[o+5])-c.yaw)*.034*Math.hypot(x,y);
+      if(k===0&&looked>0&&!look)looked--;
+      const f=Math.sin(c.yaw),q=-Math.cos(c.yaw),a=-q*x-f*y,b=f*x-q*y;x=a;y=b;
+    }
+    I[8+k]=jumpQ[k]>0?1:0;if(jumpQ[k])jumpQ[k]--;
     I[k*4]=x;I[k*4+1]=y;I[k*4+2]=waveQ[k]>0?1:0;if(waveQ[k])waveQ[k]--;
     I[k*4+3]=mode==='menu'?2:k===0||two?0:level;
   }
 }
 
 /* ---- Match flow ---- */
-let mode='menu',two=false,level=2,cd=0,over=0,shown='';
+let mode='menu',two=false,cam3=true,level=2,cd=0,over=0,shown='';
 const SECS=75,pct=x=>Math.round(x*100)+'%';
 function hud(){
   const g=view('g'),a=g[1],b=g[2],s=Math.ceil(mode==='menu'?SECS:g[0]),t=Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),key=pct(a)+pct(b)+t+mode;
@@ -347,19 +414,21 @@ function hud(){
   if(mode==='play')for(const k of [0,1])$('w'+k).classList.toggle('off',g[16+k*24+6]<.4);
 }
 function shape(){// the tray takes the shape of the screen, within limits
+  if(deep()){const x=144,y=208;if(x===nx&&y===ny)return false;nx=x;ny=y;n=x*y;const l=len();for(const k in l)P[k][1]=l[k];setupTex();return true}
   const [t,b]=insets(),w=innerWidth-20,h=innerHeight-t-b,lim=v=>Math.max(128,Math.min(240,Math.round(v/8)*8)),x=w>h?lim(138*w/h*.87-10):128,y=w>h?128:lim(138*h/w*1.09-14);
   if(x===nx&&y===ny)return false;nx=x;ny=y;n=x*y;const l=len();for(const k in l)P[k][1]=l[k];setupTex();return true}
-function begin(m){mode=m;shape();const e=$('panel');start(m==='menu'?1e6:SECS);heard=[0,0,0,0,0,0];over=0;fit();
+function begin(m){mode=m;shape();const e=$('panel');start(m==='menu'?1e6:SECS);heard=[0,0,0,0,0,0,0];over=0;fit();
   e.hidden=m!=='menu';$('pause').hidden=m==='menu';document.body.classList.toggle('two',two);
-  $('w0').hidden=m==='menu'||!touch;$('w1').hidden=m==='menu'||!touch||!two;cd=m==='menu'?0:180;drop();waveQ.fill(0)}
-function panel(t,s,go,quit){$('ttl').textContent=t;$('sub').textContent=s;$('go').textContent=go;$('quit').hidden=!quit;$('opp').hidden=mode==='paused';$('panel').hidden=false;$('pause').hidden=true;$('w0').hidden=$('w1').hidden=true;$('count').hidden=true;$('go').focus({preventScroll:true})}
+  pads2(m!=='menu');eyes[0]={};eyes[1]={};cd=m==='menu'?0:180;drop();waveQ.fill(0);jumpQ.fill(0)}
+function pads2(on){for(const p of 'wj'){$(p+0).hidden=!on||!touch;$(p+1).hidden=!on||!touch||!two}$('map').hidden=!on||!deep()||two;$('split').hidden=!on||!deep()||!two}
+function panel(t,s,go,quit){$('ttl').textContent=t;$('sub').textContent=s;$('go').textContent=go;$('quit').hidden=!quit;$('opp').hidden=$('cams').hidden=mode==='paused';$('panel').hidden=false;$('pause').hidden=true;pads2(false);$('count').hidden=true;$('go').focus({preventScroll:true})}
 function pause(){if(mode!=='play')return;mode='paused';keys.clear();drop();panel('Paused','The ink is holding still.','Carry on',true)}
-function resume(){mode='play';$('panel').hidden=true;$('pause').hidden=false;$('w0').hidden=!touch;$('w1').hidden=!touch||!two}
+function resume(){mode='play';$('panel').hidden=true;$('pause').hidden=false;pads2(true)}
 function finish(){const g=view('g'),a=g[1],b=g[2];mode='over';drop();
   const t=Math.abs(a-b)<.0005?'Dead heat':two?(a>b?'Orange wins':'Blue wins'):a>b?'You win':'Blue wins';
   panel(t,`Orange covered ${(a*100).toFixed(1)}% and blue ${(b*100).toFixed(1)}%. Rivals popped: orange ${g[28]}, blue ${g[52]}.`,'Play again',false);tone(a>=b||two?440:300,a>=b||two?880:150,.5,.2)}
-$('go').onclick=()=>{wake();if(mode==='paused')return resume();level=+document.querySelector('[name=opp]:checked').value;two=level===0;try{localStorage.inkRival=level}catch{}begin('play')};
-$('quit').onclick=()=>{two=false;begin('menu');$('ttl').textContent='Ink battle';$('sub').textContent=intro;$('go').textContent='Play';$('quit').hidden=true;$('opp').hidden=false};
+$('go').onclick=()=>{wake();if(mode==='paused')return resume();level=+document.querySelector('[name=opp]:checked').value;two=level===0;cam3=$('c3').checked;try{localStorage.inkRival=level;localStorage.inkCam=cam3?3:2}catch{}begin('play')};
+$('quit').onclick=()=>{two=false;begin('menu');$('ttl').textContent='Ink battle';$('sub').textContent=intro;$('go').textContent='Play';$('quit').hidden=true;$('opp').hidden=$('cams').hidden=false};
 $('snd').onclick=()=>{loud=!loud;wake();$('snd').textContent=loud?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',loud);try{localStorage.inkSound=loud?1:0}catch{}};
 $('pause').onclick=pause;document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 addEventListener('resize',()=>{if(!nx)return;if(mode==='menu'&&shape())begin('menu');else fit()});
@@ -373,16 +442,17 @@ function tick(now){
 }
 function frame(now){
   if(!window.ink.hold)requestAnimationFrame(frame);
-  const dt=Math.min(now-last,100);last=now;
+  const dt=Math.max(0,Math.min(now-last,100));last=now;
   if(dt>0){ema+=(dt-ema)*.06;calmT+=dt;
     if(ema>21&&calmT>700&&scale>.4){ceil=Math.max(.4,scale*.97);scale*=.84;calmT=0;ema=16}
     else if(ema<17.6&&calmT>4000&&scale*1.12<ceil){scale*=1.12;calmT=0}}
   if(mode!=='paused'){acc=Math.min(acc+dt,50);while(acc>=16.6){tick(now);acc-=16.6667}}
   draw(mode==='paused'||cd>0?0:Math.max(acc,0)/16.6667,now);hud();
 }
-const intro=touch?$('sub').textContent.replace('Drag anywhere to move and spray.','Drag anywhere to move and spray, and press Wave for a big throw.'):'Cover more of the tray than your rival before time runs out. Move and spray with WASD or by dragging, and press Space to throw a wave. In a two player match, blue uses the arrow keys and Enter. Your own ink makes you fast and refills your tank.';
+const intro=touch?'Cover more of the tray than your rival before time runs out. Drag on the left to move and spray, on the right to look around. Your own ink makes you fast and refills your tank.'
+  :'Cover more of the tray than your rival before time runs out. WASD moves and sprays, Space jumps, E throws a wave, and dragging the mouse looks around. For two players, blue uses the arrows, Right Shift and Enter.';
 $('sub').textContent=intro;
-try{const r=localStorage.inkRival;if(r&&$('o'+r))$('o'+r).checked=true;if(localStorage.inkSound==='0')$('snd').click()}catch{}
+try{const r=localStorage.inkRival;if(r&&$('o'+r))$('o'+r).checked=true;if(localStorage.inkCam==='2')$('c2').checked=true;if(localStorage.inkSound==='0')$('snd').click()}catch{}
 window.ink={frame,draw,tick,view:k=>view(k),stats:()=>({scale,ema,w:cv.width,h:cv.height}),hold:/hold/.test(location.hash)};
 if(!gl)fail('This browser has no WebGL 2, which the ray tracing needs. Try a current version of Chrome, Safari, Edge or Firefox.');
 else WebAssembly.instantiate(bytes,{}).then(({instance})=>{

@@ -32,9 +32,13 @@ pub const THINK: u64 = 15
 pub const ON: u64 = 16
 pub const FLASH: u64 = 17
 pub const BCD: u64 = 18
+pub const UP: u64 = 19
+pub const VUP: u64 = 20
 
 pub const BODY: f32 = 5.0
 pub const GRAVITY: f32 = 0.05
+/// Height of a body's middle when it stands on the floor.
+pub const EYE: f32 = 4.3
 
 @overflow(wrap)
 priv fn rnd(mut s: [u32]) -> f32 {
@@ -129,6 +133,8 @@ priv fn spawn(mut g: [f32], k: u64, nx: u64, ny: u64) {
     g[o + DRY] = 0.0
     g[o + THINK] = 0.0
     g[o + FLASH] = 0.0
+    g[o + UP] = 0.0
+    g[o + VUP] = 0.0
 }
 
 priv fn dome(mut g: [f32], i: u64, x: f32, z: f32, r: f32) {
@@ -277,6 +283,7 @@ priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], m: [f32], nx: u64,
 }
 
 /// One sixtieth of a second. `inp` is (x, z, wave, level) for each player; level 0 is a person.
+/// Then one jump flag for each player.
 pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [f32], mut p: [f32], mut a: [f32], mut b: [f32],
     mut t: [f32], mut w: [f32], m: [f32], nx32: u32, ny32: u32) {
     let nx = nx32.to_u64()
@@ -300,26 +307,31 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
             let mx = inp[k * 4]
             let mz = inp[k * 4 + 1]
             let wave = inp[k * 4 + 2] > 0.5
+            let jump = inp[8 + k] > 0.5
             if inp[k * 4 + 3] > 0.5 {
                 let (bx, bz, bw) = think(mut g, mut s, a, b, m, nx, ny, k, inp[k * 4 + 3])
                 mx = bx
                 mz = bz
                 wave = bw
+                let hurt: f32 = if g[o + FLASH] > 0.5 { 0.012 } else { 0.0003 }
+                jump = rnd(mut s) < hurt * inp[k * 4 + 3]
             }
             if !live {
                 mx = 0.0
                 mz = 0.0
                 wave = false
+                jump = false
             }
             let x = g[o + X]
             let z = g[o + Z]
             let c = clamp(z, 0.0, ny.to_f32() - 1.0).to_u64() * nx + clamp(x, 0.0, nx.to_f32() - 1.0).to_u64()
             let own = if k == 0 { a[c] } else { b[c] }
             let foe = if k == 0 { b[c] } else { a[c] }
-            let on: f32 = if own > 0.35 && own > foe { 1.0 } else { if foe > 0.35 { -1.0 } else { 0.0 } }
+            let air = g[o + UP] > 0.01
+            let on: f32 = if air { 0.0 } else { if own > 0.35 && own > foe { 1.0 } else { if foe > 0.35 { -1.0 } else { 0.0 } } }
             g[o + ON] = on
             let mag = std.f32.sqrt(mx * mx + mz * mz)
-            let top: f32 = if on > 0.5 { 1.02 } else { if on < -0.5 { 0.5 } else { 0.74 } }
+            let top: f32 = if air { 0.95 } else { if on > 0.5 { 1.02 } else { if on < -0.5 { 0.5 } else { 0.74 } } }
             g[o + VX] += (mx * top + u[c] * 0.12 - g[o + VX]) * 0.16
             g[o + VZ] += (mz * top + v[c] * 0.12 - g[o + VZ]) * 0.16
             if mag > 0.1 {
@@ -336,24 +348,59 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
             }
             let px = clamp(x + g[o + VX], BODY, nx.to_f32() - 1.0 - BODY)
             let pz = clamp(z + g[o + VZ], BODY, ny.to_f32() - 1.0 - BODY)
+            if jump && !air {
+                g[o + VUP] = 0.98
+                count(mut s, 6)
+            }
+            let up = g[o + UP]
+            if air || g[o + VUP] > 0.0 {
+                up += g[o + VUP]
+                g[o + VUP] -= GRAVITY
+                if up <= 0.0 {
+                    up = 0.0
+                    g[o + VUP] = 0.0
+                    // Landing slaps the ink outwards.
+                    splat(mut u, mut v, mut a, mut b, m, nx, ny, px, pz, 10.0, 0.0, 0.0, side, 0.0, 0.5)
+                    count(mut s, 2)
+                }
+            }
             let i: u64 = 0
             while i < DOMES {
                 let ax = px - g[DM + i * 3]
                 let az = pz - g[DM + i * 3 + 1]
-                let l = std.f32.sqrt(ax * ax + az * az) + 0.001
                 let r = g[DM + i * 3 + 2] + BODY - 0.6
-                if l < r {
-                    px += ax / l * (r - l)
-                    pz += az / l * (r - l)
+                let cy = EYE + up
+                if up > 0.01 {
+                    // In the air a dome is a bumper: it throws you off along its surface.
+                    let l = std.f32.sqrt(ax * ax + az * az + cy * cy) + 0.001
+                    if l < r {
+                        px += ax / l * (r - l)
+                        pz += az / l * (r - l)
+                        up = clamp(up + cy / l * (r - l), 0.0, 40.0)
+                        if cy / l > 0.35 && g[o + VUP] < 0.0 {
+                            g[o + VUP] = 0.9
+                            count(mut s, 6)
+                        }
+                    }
+                } else {
+                    let flat = std.f32.sqrt(r * r - cy * cy)
+                    let l = std.f32.sqrt(ax * ax + az * az) + 0.001
+                    if l < flat {
+                        px += ax / l * (flat - l)
+                        pz += az / l * (flat - l)
+                    }
                 }
                 i += 1
             }
+            g[o + UP] = up
+            px = clamp(px, BODY, nx.to_f32() - 1.0 - BODY)
+            pz = clamp(pz, BODY, ny.to_f32() - 1.0 - BODY)
             g[o + VX] = px - x
             g[o + VZ] = pz - z
             g[o + X] = px
             g[o + Z] = pz
             // The body drags the ink along, so a run leaves a wake.
-            splat(mut u, mut v, mut a, mut b, m, nx, ny, px, pz, 7.0, g[o + VX] * 0.22, g[o + VZ] * 0.22, side, 0.0, 0.03)
+            if up < 1.0 { splat(mut u, mut v, mut a, mut b, m, nx, ny, px, pz, 7.0, g[o + VX] * 0.22, g[o + VZ] * 0.22, side, 0.0, 0.03) }
 
             let gain: f32 = if on > 0.5 { if mag > 0.1 { 0.0046 } else { 0.0140 } } else { if on < -0.5 { 0.0018 } else { 0.0028 } }
             g[o + INK] = clamp(g[o + INK] + gain, 0.0, 1.0)
@@ -371,10 +418,10 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
                 g[o + INK] -= 0.021
                 let wob = (rnd(mut s) - 0.5) * 0.3
                 let sp = 1.15 + rnd(mut s) * 0.5
-                fire(mut g, px + dx * 6.5, 5.5, pz + dz * 6.5, (dx - dz * wob) * sp + g[o + VX] * 0.4, 0.42 + rnd(mut s) * 0.2,
+                fire(mut g, px + dx * 6.5, 5.5 + up, pz + dz * 6.5, (dx - dz * wob) * sp + g[o + VX] * 0.4, 0.42 + rnd(mut s) * 0.2,
                     (dz + dx * wob) * sp + g[o + VZ] * 0.4, 1.35 + rnd(mut s) * 0.7, side)
                 // Firing drips underfoot, so nobody stays stuck on the rival's colour.
-                splat(mut u, mut v, mut a, mut b, m, nx, ny, px, pz, 5.5, 0.0, 0.0, side, 0.3, 0.02)
+                if up < 1.0 { splat(mut u, mut v, mut a, mut b, m, nx, ny, px, pz, 5.5, 0.0, 0.0, side, 0.3, 0.02) }
                 count(mut s, 1)
             }
             if wave && g[o + BCD] <= 0.0 && g[o + INK] > 0.4 {
@@ -384,7 +431,7 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
                 while j < 9 {
                     let wob = (j.to_f32() - 4.0) * 0.17
                     let sp = 0.95 + rnd(mut s) * 0.75
-                    fire(mut g, px + dx * 5.0, 6.0, pz + dz * 5.0, (dx - dz * wob) * sp, 0.6 + rnd(mut s) * 0.25,
+                    fire(mut g, px + dx * 5.0, 6.0 + up, pz + dz * 5.0, (dx - dz * wob) * sp, 0.6 + rnd(mut s) * 0.25,
                         (dz + dx * wob) * sp, 1.9 + rnd(mut s) * 1.0, side)
                     j += 1
                 }
@@ -412,7 +459,7 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
             let foe: u64 = if side < 0.5 { 1 } else { 0 }
             let q = PL + foe * PS
             let ax = x - g[q + X]
-            let ay = y - 4.0
+            let ay = y - 4.0 - g[q + UP]
             let az = z - g[q + Z]
             let reach = BODY + r
             if g[q + GONE] <= 0.0 && ax * ax + ay * ay + az * az < reach * reach {
@@ -517,7 +564,7 @@ priv fn play(steps: u64, l0: f32, l1: f32) -> f32 {
     let w = Vec.filled<f32>(n, 0.0)
     let m = Vec.filled<f32>(n, 0.0)
     let out = Vec.filled<f32>(n * 4, 0.0)
-    let inp: [f32; 8] = [0.0, 0.0, 0.0, l0, 0.0, 0.0, 0.0, l1]
+    let inp: [f32; 10] = [0.0, 0.0, 0.0, l0, 0.0, 0.0, 0.0, l1, 0.0, 0.0]
     new_match(mut g, mut s, mut u, mut v, mut p, mut a, mut b, mut m, 64u32, 96u32, 60.0, 9u32)
     let i: u64 = 0
     while i < steps {
