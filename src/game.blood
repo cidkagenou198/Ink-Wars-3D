@@ -76,6 +76,8 @@ pub const LOAD: u64 = 31
 pub const SEAT: u64 = 32
 /// The hand that fired last: 0 right, 1 left.
 pub const HAND: u64 = 33
+/// 1 while they look through the scope of the Synth-Wave.
+pub const AIM: u64 = 34
 pub const LOG: u64 = 1192
 pub const AWAY: f32 = 9.0
 
@@ -873,6 +875,7 @@ priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], q: [f32], nx: u64,
     let yaw = std.f32.atan2(mx, 0.0 - mz) + std.f32.sin(g[3] * 0.045 + k.to_f32()) * 0.55
     let pitch: f32 = -0.24 + std.f32.sin(g[3] * 0.031) * 0.14
     let fight = g[o + FOE] >= 0.0
+    g[o + AIM] = 0.0
     // Bots stop for breath in a fight, longer on easy, which leaves an opening.
     let rest = grade(level, 62.0, 46.0, 24.0).to_u64()
     // And while painting, so that they cover ground more slowly.
@@ -889,6 +892,8 @@ priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], q: [f32], nx: u64,
         fz += g[e + VZ] * lead
         yaw = std.f32.atan2(fx, 0.0 - fz) + g[o + ERRY]
         pitch = std.f32.atan2(g[e + UP] + 5.0 - y, far) + 0.5 * DROP * FLIGHT[gun_of(g, o) * 4] * far / (fast * fast) - spec(g, o, 7) / fast + g[o + ERRP]
+        // Someone far away is worth a look through the scope.
+        if gun_of(g, o) == SYNTH && far > 34.0 && g[o + LOAD] <= 0.0 && g[o + SEAT] <= 0.0 { g[o + AIM] = 1.0 }
         let close: f32 = if g[o + HP] < 2.5 { -0.9 } else { if far > 42.0 { 0.7 } else { if far < 22.0 { -0.5 } else { 0.0 } } }
         mx = fx / far * close - fz / far * g[o + STRAFE] * 0.75 + mx * 0.25
         mz = fz / far * close + fx / far * g[o + STRAFE] * 0.75 + mz * 0.25
@@ -1224,7 +1229,9 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
                 let fx = std.f32.sin(yaw)
                 let fz = 0.0 - std.f32.cos(yaw)
                 let shots = spec(g, o, 2).to_u64()
-                let wide = spec(g, o, 3)
+                // Through the scope the shot leaves from the eye and goes exactly where you look.
+                let scoped = gun_of(g, o) == SYNTH && g[o + AIM] > 0.5
+                let wide = if scoped { 0.0 } else { spec(g, o, 3) }
                 g[o + CD] = spec(g, o, 0)
                 if gun_of(g, o) == PULSE {
                     g[VOLLEY + k] += 1.0
@@ -1237,7 +1244,7 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
                     // Burst: twice the shots or more, at nearly twice the pace, for free.
                     g[o + CD] = std.num.max(3.0, g[o + CD] * 0.6)
                     shots = if shots > 1 { 14 } else { if g[o + CD] < 4.0 { 3 } else { 2 } }
-                    wide = std.num.max(wide, if gun_of(g, o) == SYNTH { 0.03 } else { if gun_of(g, o) == PULSE { 0.08 } else { 0.16 } })
+                    wide = std.num.max(wide, if gun_of(g, o) == SYNTH { if scoped { 0.012 } else { 0.03 } } else { if gun_of(g, o) == PULSE { 0.08 } else { 0.16 } })
                 } else {
                     g[o + INK] -= spec(g, o, 1)
                 }
@@ -1251,13 +1258,14 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
                     let size = spec(g, o, 5) + rnd(mut s) * spec(g, o, 6)
                     // Dual Sync fires from the left and right hand in turn.
                     if gun_of(g, o) == DUAL { g[o + HAND] = 1.0 - g[o + HAND] }
-                    let off: f32 = if gun_of(g, o) == DUAL && g[o + HAND] > 0.5 { -1.6 } else { 1.3 }
+                    let off: f32 = if gun_of(g, o) == DUAL && g[o + HAND] > 0.5 { -1.6 } else { if scoped { 0.0 } else { 1.3 } }
                     let bx = px + fx * cp * 4.5 - fz * off
-                    let by = up + 7.1 + std.f32.sin(pitch) * 4.5
+                    let by = up + (if scoped { 8.2 } else { 7.1 }) + std.f32.sin(pitch) * 4.5
                     let bz = pz + fz * cp * 4.5 + fx * off
-                    let ux = dx * sp + g[o + VX] * 0.5
-                    let uy = (std.f32.sin(pitch) + f) * sp + spec(g, o, 7)
-                    let uz = dz * sp + g[o + VZ] * 0.5
+                    let carry: f32 = if scoped { 0.0 } else { 0.5 }
+                    let ux = dx * sp + g[o + VX] * carry
+                    let uy = (std.f32.sin(pitch) + f) * sp + (if scoped { 0.045 } else { spec(g, o, 7) })
+                    let uz = dz * sp + g[o + VZ] * carry
                     shoot(mut g, bx, by, bz, ux, uy, uz, size, k.to_f32())
                     note(mut g, bx, by, bz, ux, uy, uz, size, k.to_f32())
                     j += 1
@@ -1444,7 +1452,23 @@ priv fn fly(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32]
     }
     // Synth-Wave draws a line of ink under its whole path; the cannon's blob dribbles.
     if made == BASS && g[3].to_u64() % 3 == 0 { splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, 3.4, 0.0, 0.0, side, 0.5, 0.02, 0.0) }
-    if made == SYNTH { splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, 5.6, 0.0, 0.0, side, 0.7, 0.02, 0.0) }
+    if made == SYNTH {
+        // Twice a step, so that the line has no waist, and over the tops of the boxes it passes.
+        let half: u64 = 0
+        while half < 2 {
+            let t: f32 = if half == 0 { 0.5 } else { 1.0 }
+            let lx = ox + (x - ox) * t
+            let lz = oz + (z - oz) * t
+            splat(mut u, mut v, mut a, mut b, q, nx, ny, lx, lz, 5.6, 0.0, 0.0, side, 0.42, 0.02, 0.0)
+            for c in 0..SLIDES {
+                let n = CR + c * 5
+                if lx > g[n] - 2.0 && lx < g[n + 2] + 2.0 && lz > g[n + 1] - 2.0 && lz < g[n + 3] + 2.0 && y > g[n + 4] {
+                    splat(mut u, mut v, mut a, mut b, q, nx, ny, lx, lz, 5.6, 0.0, 0.0, side, 0.5, 0.0, c.to_f32() + 1.0)
+                }
+            }
+            half += 1
+        }
+    }
     g[o] = x
     g[o + 1] = y
     g[o + 2] = z

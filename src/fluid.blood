@@ -190,6 +190,8 @@ const CALM: f32 = 0.005
 const LIVE: f32 = 300.0
 const STILL: f32 = 0.2
 const RUNS: f32 = 600.0
+/// The last film of ink clings to the floor: feet and boxes push aside what stands on top of it, never the film itself.
+const CLING: f32 = 0.41
 
 /// Gravity: ink runs from where it stands high to where it is low, and thick ink drags its neighbours along.
 @overflow(wrap)
@@ -309,14 +311,20 @@ pub fn settle(sa: [f32], sb: [f32], mut a: [f32], mut b: [f32], mut change: [f32
                 let ha = ca + (l * (four(sa, i - 1) - ca) + r * (four(sa, i + 1) - ca) + t * (four(sa, i - nx) - ca) + o * (four(sa, i + nx) - ca)) * all4(0.022)
                 let hb = cb + (l * (four(sb, i - 1) - cb) + r * (four(sb, i + 1) - cb) + t * (four(sb, i - nx) - cb) + o * (four(sb, i + nx) - cb)) * all4(0.022)
                 let h = ha + hb
+                // What lay here before this step, if it was enough to call the floor painted.
+                let olda = four(a, i)
+                let oldb = four(b, i)
+                let old = olda + oldb
+                let film = std.simd.f32x4.clamp(old, 0.0, CLING) * std.simd.f32x4.clamp((old - all4(0.34)) * all4(25.0), 0.0, 1.0)
                 // A thin smear gathers to a full film or dries up. What stands higher keeps its weight and has to run off.
                 let grow = all4(0.03) * h * (h - all4(0.42)) * (all4(0.86) - h)
                 let lift = h + std.simd.f32x4.max(grow, all4(-0.004))
-                let f = ha / (h + all4(0.000001))
+                // Swept bare, the film keeps the colour it had.
+                let f = (ha + olda * all4(0.02)) / (h + old * all4(0.02) + all4(0.000001))
                 let g = f + all4(0.22) * f * (all4(1.0) - f) * (all4(2.0) * f - all4(1.0))
                 // Next to nothing is nothing.
                 let some = std.simd.f32x4.clamp((h - all4(0.004)) * all4(1000000.0), 0.0, 1.0)
-                let top = std.simd.f32x4.clamp(lift, 0.0, 2.6) * some
+                let top = std.simd.f32x4.max(std.simd.f32x4.clamp(lift, 0.0, 2.6) * some, film)
                 // Crate tops live in the closed cells: their paint stays where it lands.
                 let off = all4(1.0) - on
                 let na = on * top * g + off * ca

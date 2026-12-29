@@ -11,7 +11,7 @@ const room=a=>{const n=typeof a==='number'?a:a.length,p=E.blood_alloc(n*4,16)>>>
 const RIGN=144,at4=(o,k)=>new Float32Array([o[k],o[k+4],o[k+8],0,o[k+1],o[k+5],o[k+9],0,o[k+2],o[k+6],o[k+10],0,o[k+3],o[k+7],o[k+11],1]);
 // One body: its own bones, cloth and ink, for one of the two characters.
 function mkBody(id){const F=FOLK[id],n=F.nodes,B={id,F,on:false,cd:0,seed:Math.random()*9,sun:1,P:{}};
-  for(const [k,c] of [['s',20],['w',16],['a',126],['m',504],['o',RIGN],['p',n*3],['q',n*3],['t0',n*3],['t1',n*3],['tn',n*3],['d0',n*3],['d1',n*3],['out',F.soft*3],['ink',64]])B.P[k]=room(c);
+  for(const [k,c] of [['s',21],['w',17],['a',126],['m',504],['o',RIGN],['p',n*3],['q',n*3],['t0',n*3],['t1',n*3],['tn',n*3],['d0',n*3],['d1',n*3],['out',F.soft*3],['ink',64]])B.P[k]=room(c);
   B.v=k=>new Float32Array(E.memory.buffer,B.P[k][0],B.P[k][1]);B.g=k=>k.split(' ').flatMap(x=>B.P[x]||F.P[x]);B.gl=new Map;return B}
 // w: what the match says this moment (see W_ in body.blood)
 function moveBody(B,w,soft){B.v('w').set(w);E.ink_body(...B.g('s w joint parent a m o'),B.id?1:.90);E.ink_soak(...B.g('ink'),w[11],w[12]);
@@ -25,7 +25,7 @@ uniform mat4 VP;uniform vec4 M[126];uniform vec4 at;out vec2 uv;out vec3 N,W,R;
 void main(){vec4 w=sw/dot(sw,vec4(1.)),r0=vec4(0.),r1=r0,r2=r0,q=vec4(p*2.048,1.);for(int k=0;k<4;k++){int b=int(si[k])*3;r0+=M[b]*w[k];r1+=M[b+1]*w[k];r2+=M[b+2]*w[k];}
   vec3 x=vec3(dot(r0,q),dot(r1,q),dot(r2,q))+d;N=vec3(dot(r0.xyz,n),dot(r1.xyz,n),dot(r2.xyz,n));uv=t;R=q.xyz;W=at.xyz+x*at.w;gl_Position=VP*vec4(W,1.);}`;
   const fs=`#version 300 es
-precision highp float;in vec2 uv;in vec3 N,W,R;uniform sampler2D T,Z;uniform vec4 far,B[12];uniform vec3 eye,L,rim;uniform vec4 fx;uniform float alpha,soft;out vec4 O;
+precision highp float;in vec2 uv;in vec3 N,W,R;uniform sampler2D T,Z;uniform vec4 far,B[12];uniform vec3 eye,L,rim;uniform vec4 fx;uniform float alpha,soft;uniform float nt;out vec4 O;
 float h1(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h1(i),h1(i+vec3(1,0,0)),f.x),mix(h1(i+vec3(0,1,0)),h1(i+vec3(1,1,0)),f.x),f.y),mix(mix(h1(i+vec3(0,0,1)),h1(i+vec3(1,0,1)),f.x),mix(h1(i+vec3(0,1,1)),h1(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float deep(float z){return 900./(900.5-(z*2.-1.)*899.5);}
@@ -38,12 +38,12 @@ void main(){
   if(fx.x>0.){float k=smoothstep(-.1,.1,fx.x*1.4-w1-.1);if(fx.z>0.)a=max(a,k);else b=max(b,k);}
   float wet=max(a,b);c=mix(c,mix(vec3(.010,.040,.70),vec3(1.,.105,.004),step(b,a))*(.8+.35*w2),wet);
   float d0=dot(n,L),wr=smoothstep(-.55,.75,d0),up=n.y*.5+.5,fr=pow(1.-clamp(dot(n,V),0.,1.),3.);
-  vec3 col=c*(mix(vec3(.46,.38,.38),vec3(.60,.69,.82),up)*.88+vec3(1.42,1.16,.86)*wr*fx.w*soft);
+  vec3 col=c*(mix(vec3(.46,.38,.38),vec3(.60,.69,.82),up)*mix(vec3(.88),vec3(.50,.52,.78),nt)+mix(vec3(1.42,1.16,.86),vec3(1.18,1.30,1.60),nt)*wr*fx.w*soft);
   float sp=pow(max(dot(n,normalize(L+V)),0.),70.);col+=vec3(1.,.95,.85)*wet*(sp*1.2*fx.w+fr*.30)+rim*fr*(alpha<1.?.25:.85);
   col=col*(1.+col*.10)/(1.+col*.34);col=pow(max(col,0.),vec3(1./2.2));float e=alpha<1.?clamp(alpha*(.55+.9*fr)+wet*.6,0.,1.):1.;O=vec4(col*e,e);}`;
   const sh=(t,s)=>{const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);return h},Q=gl.createProgram(),x=sh(gl.VERTEX_SHADER,vs),y=sh(gl.FRAGMENT_SHADER,fs);gl.attachShader(Q,x);gl.attachShader(Q,y);gl.linkProgram(Q);
   if(!gl.getProgramParameter(Q,gl.LINK_STATUS))throw Error((gl.getShaderInfoLog(x)||'')+(gl.getShaderInfoLog(y)||'')+gl.getProgramInfoLog(Q));
-  const u=Object.fromEntries('VP M at T Z far B eye L rim fx alpha soft'.split(' ').map(k=>[k,gl.getUniformLocation(Q,k)])),kit=[];
+  const u=Object.fromEntries('VP M at T Z far B eye L rim fx alpha soft nt'.split(' ').map(k=>[k,gl.getUniformLocation(Q,k)])),kit=[];
   // Shared corners, triangles and paint of one character
   async function load(i){if(kit[i]||!FOLK[i])return;const F=FOLK[i],K={},vb=a=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW);return b};
     const side=Math.min(wide,gl.getParameter(gl.MAX_TEXTURE_SIZE)),src=new Blob([F.img],{type:'image/webp'}),im=await createImageBitmap(src,side<4096?{resizeWidth:side,resizeHeight:Math.round(side*2368/4096),resizeQuality:'high'}:undefined);
@@ -56,7 +56,7 @@ void main(){
   function draw(B,o,part){if(!kit[B.id])return false;const G=own(B),F=B.F;
     if(part===0){gl.bindBuffer(gl.ARRAY_BUFFER,G.d);if(B.on){gl.bufferSubData(gl.ARRAY_BUFFER,0,B.v('out'));G.flat=false}else if(!G.flat){gl.bufferSubData(gl.ARRAY_BUFFER,0,new Float32Array(F.soft*3));G.flat=true}}
     else if(!F.i1.length)return true;
-    gl.useProgram(Q);gl.bindVertexArray(G.v);gl.uniformMatrix4fv(u.VP,false,o.VP);gl.uniform4fv(u.M,B.v('m'));gl.uniform4fv(u.at,o.at);gl.uniform3fv(u.eye,o.eye);gl.uniform3fv(u.L,o.L);gl.uniform3fv(u.rim,o.rim||[0,0,0]);gl.uniform4fv(u.B,B.v('ink').subarray(0,48));gl.uniform4f(u.fx,o.die||0,o.pop||0,o.blue?-1:1,o.sun??1);gl.uniform1f(u.soft,.72);gl.uniform4f(u.far,...(o.far||[0,0]),0,0);
+    gl.useProgram(Q);gl.bindVertexArray(G.v);gl.uniformMatrix4fv(u.VP,false,o.VP);gl.uniform4fv(u.M,B.v('m'));gl.uniform4fv(u.at,o.at);gl.uniform3fv(u.eye,o.eye);gl.uniform3fv(u.L,o.L);gl.uniform1f(u.nt,o.nt||0);gl.uniform3fv(u.rim,o.rim||[0,0,0]);gl.uniform4fv(u.B,B.v('ink').subarray(0,48));gl.uniform4f(u.fx,o.die||0,o.pop||0,o.blue?-1:1,o.sun??1);gl.uniform1f(u.soft,.72);gl.uniform4f(u.far,...(o.far||[0,0]),0,0);
     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,o.Z||null);gl.uniform1i(u.Z,2);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,kit[B.id].t);gl.uniform1i(u.T,0);
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);const a=F.i0.length,b=F.i1.length,c=F.i2.length;
     if(part===0){gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(u.alpha,1);const d=o.lod?a+b+c+(o.lod>1?F.l1.length:0):0;gl.drawElements(gl.TRIANGLES,o.lod?(o.lod>1?F.l2:F.l1).length:a,gl.UNSIGNED_SHORT,d*2)}

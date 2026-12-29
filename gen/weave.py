@@ -151,6 +151,7 @@ exec(open('gen/weave_ink.py').read())
 exec(open('gen/weave_mirror.py').read())
 exec(open('gen/weave_push.py').read())
 exec(open('gen/weave_menu.py').read())
+exec(open('gen/weave_scope.py').read())
 for bad in ("tone(","hiss("):
     assert bad not in s,(bad,s[s.index(bad)-80:s.index(bad)+80])
 open('web/index.src.html','w').write(s)

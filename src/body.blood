@@ -27,6 +27,8 @@ pub const S_KL: u64 = 17
 pub const S_KR: u64 = 18
 /// How far they have relaxed into their own pose, in the lobby.
 pub const S_STYLE: u64 = 19
+/// How far the scope has come up to the eye.
+pub const S_AIM: u64 = 20
 
 pub const W_VX: u64 = 0
 pub const W_VZ: u64 = 1
@@ -46,6 +48,8 @@ pub const W_HAND: u64 = 13
 pub const W_POST: u64 = 14
 /// 1 while they stand and show off.
 pub const W_STYLE: u64 = 15
+/// 1 while they look through the scope.
+pub const W_AIM: u64 = 16
 /// Yard units in a metre.
 pub const METRE: f32 = 5.6
 
@@ -71,6 +75,8 @@ priv fn spun(m: [f32], o: u64, d: V3) -> V3 { v3(m[o] * d.x + m[o + 1] * d.y + m
 
 const DIP: V3 = V3 { x: 0.10, y: -0.08, z: 0.05 }
 const LEAN: f32 = 0.28
+/// From the eye to the eyepiece: right, up, ahead.
+const EYE: V3 = V3 { x: 0.012, y: 0.0, z: 0.055 }
 /// How each gun is carried: in from the shoulder, up, forward, metres per gun unit, how far the upper body turns side on.
 const CARRY: [f32; 30] = [
     -0.005, -0.085, 0.315, 0.084, 0.84,
@@ -149,6 +155,7 @@ pub fn feel(mut s: [f32], w: [f32]) {
     s[S_DIE] = if w[W_GONE] > 0.0 { below(s[S_DIE] + dt * 2.4, 1.0) } else { 0.0 }
     s[S_FIST] += ((if s[S_DIE] > 0.0 { 0.15 } else { 0.86 }) - s[S_FIST]) * below(dt * 9.0, 1.0)
     s[S_STYLE] += (w[W_STYLE] - s[S_STYLE]) * below(dt * 5.0, 1.0)
+    s[S_AIM] += ((if w[W_GONE] > 0.0 || w[W_LOAD] > 0.0 { 0.0 } else { w[W_AIM] }) - s[S_AIM]) * below(dt * 9.0, 1.0)
     if s[7] > 0.0 { s[7] -= dt } else { s[4] = above(s[4] - dt * 1.1, 0.0) }
 }
 
@@ -218,6 +225,22 @@ priv fn stance(s: [f32], w: [f32], mut a: [f32]) {
         let tip = LEAN * live
         a[14] -= tip * 0.45
         a[17] -= tip * 0.55
+    }
+    // The scope at the eye: cheek down on the stock, weight over the front knee, feet planted.
+    let e = ease(s[S_AIM]) * live
+    if e > 0.001 {
+        a[3] += 0.07 * e
+        a[6] += 0.05 * e
+        a[12] += 0.10 * e
+        a[14] += 0.10 * e
+        a[15] += 0.05 * e
+        a[17] += 0.16 * e
+        a[42] -= 0.20 * e * still
+        a[45] += 0.34 * e * still
+        a[48] -= 0.14 * e * still
+        a[54] += 0.12 * e * still
+        a[57] += 0.16 * e * still
+        a[60] -= 0.22 * e * still
     }
     // Weight on one leg, a hip out, the head a little to one side.
     let y = s[S_STYLE] * live
@@ -441,6 +464,13 @@ pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], m
     // The cannon sits on the shoulder, so it is kept off the head and the headphones.
     let off = if gun == 2 { if big > 0.5 { v3(0.03, 0.0, 0.02) } else { v3(0.02, -0.035, 0.03) } } else { v3(0.0, 0.0, 0.0) }
     at = plus(at, plus(times(ahead, off.x), plus(times(up, off.y), times(right, off.z))))
+    if s[S_AIM] > 0.001 && gun == 5 {
+        // The eyepiece comes to the right eye, a hand's breadth away; the kick pushes it closer.
+        let eye = through(m, 60, plus(place(joint, 5), if big > 0.5 { v3(-0.034, 0.067, 0.098) } else { v3(-0.033, 0.055, 0.094) }))
+        let lens = plus(eye, plus(times(right, EYE.x), times(ahead, EYE.z - 0.03 * s[S_KICK])))
+        let to = plus(lens, plus(times(ahead, 0.171 * size), times(up, EYE.y - 1.724 * size)))
+        at = mix(at, to, ease(s[S_AIM]) * (1.0 - die))
+    }
     let out = right
     let y = s[S_STYLE] * s[S_STYLE] * (3.0 - 2.0 * s[S_STYLE]) * (1.0 - die)
     let pose = ((if small < 0.95 { 0 } else { 6 }) + gun) * 10
