@@ -1006,6 +1006,8 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
             }
             g[o + SEAT] = post.to_f32()
             if post > 0 {
+                // The gun waits on the back: a broken off reload starts again on the ground.
+                if g[o + LOAD] > 0.0 { g[o + DRY] = 2.0 }
                 g[o + LOAD] = 0.0
                 g[o + CD] = std.num.max(g[o + CD] - 1.0, 0.0)
                 pad = Pad { mx: 0.0, mz: 0.0, fire: pad.fire, jump: false, burst: false, load: false, ride: false }
@@ -1157,7 +1159,7 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
             let gain: f32 = if pad.fire { 0.0 } else { if on > 0.5 { 0.0016 } else { 0.0003 } }
             g[o + INK] = clamp(g[o + INK] + gain, 0.0, 1.0)
             if g[o + INK] < 0.03 { g[o + DRY] = 1.0 }
-            if g[o + INK] > 0.22 { g[o + DRY] = 0.0 }
+            if g[o + INK] > 0.22 && g[o + DRY] < 1.5 { g[o + DRY] = 0.0 }
             g[o + HP] = clamp(g[o + HP] + (if on > 0.5 { 0.010 } else { 0.002 }) * (if g[o + CTRL] == 0.0 { 1.8 } else { 1.0 }), 0.0, 7.0)
             if g[o + SAFE] > 0.0 { g[o + SAFE] -= 1.0 }
             if g[o + CD] > 0.0 { g[o + CD] -= 1.0 }
@@ -1183,8 +1185,9 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
                     if k == 0 { count(mut s, 11) }
                 }
             } else {
-                if !hot && live && (g[o + DRY] > 0.5 || (pad.load && g[o + INK] < 0.97)) {
+                if post == 0 && !hot && live && (g[o + DRY] > 0.5 || (pad.load && g[o + INK] < 0.97)) {
                     g[o + LOAD] = spec(g, o, 8)
+                    if g[o + DRY] > 1.5 { g[o + DRY] = 0.0 }
                     if k == 0 { count(mut s, 10) }
                 }
             }
