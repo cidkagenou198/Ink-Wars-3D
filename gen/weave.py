@@ -147,6 +147,7 @@ r("wins. Played with mouse","wins. Pick Volt or Ash, six guns with their own rel
 exec(open('gen/weave_arena.py').read())
 exec(open('gen/weave_stadium.py').read())
 exec(open('gen/weave_light.py').read())
+exec(open('gen/weave_ink.py').read())
 for bad in ("tone(","hiss("):
     assert bad not in s,(bad,s[s.index(bad)-80:s.index(bad)+80])
 open('web/index.src.html','w').write(s)
