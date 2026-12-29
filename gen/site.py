@@ -2,7 +2,7 @@
 import base64,gzip,hashlib,json,os,re,shutil
 R='';O=R+'site/';shutil.rmtree(O,ignore_errors=True);os.makedirs(O+'up')
 h=open(R+'web/index.html').read();P={}
-for k,n in (('folk0','volt'),('folk1','ash')):
+for k,n in (('folk0','volt'),('folk1','ash'),('cann','cannon')):
     m=re.search(r'<script id="%s"[^>]*>([^<]*)</script>'%k,h);P[n]=base64.b64decode(m[1]);h=h.replace(m[1],'@@'+n+'@@')
 h=h.replace('https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js','./peerjs.min.js')
 h=re.sub(r'<meta name="claude:search"[^>]*>','',h)
@@ -10,7 +10,7 @@ P['app']=gzip.compress(h.encode(),9,mtime=0);S=1000000;L={}
 def put(name,b):
     s=hashlib.sha1(b).hexdigest();open(O+name,'wb').write(b);t=base64.b64encode(b).decode();f=O+'up/'+name+'.b64';open(f,'w').write(t);return dict(file=name,sha=s,size=len(b),b64=len(t),sha256=hashlib.sha256(t.encode()).hexdigest(),path=f)
 F=[]
-for n in ('app','volt','ash'):
+for n in ('app','volt','ash','cannon'):
     L[n]=[]
     for i in range(0,len(P[n]),S):
         b=P[n][i:i+S];f=n+'-'+hashlib.sha1(b).hexdigest()[:8]+'.bin';L[n].append(f);F.append(put(f,b))
@@ -24,7 +24,7 @@ I='''<!DOCTYPE html>
 const get=async(f,n=0)=>{try{const r=await fetch('./'+f);if(!r.ok)throw Error(r.status);const b=new Uint8Array(await r.arrayBuffer());bar.style.width=++done/all.length*100+'%';return b}catch(e){if(n>2)throw e;await new Promise(y=>setTimeout(y,600*(n+1)));return get(f,n+1)}};
 try{const G={};await Promise.all(Object.entries(L).map(async([k,v])=>{G[k]=new Blob(await Promise.all(v.map(f=>get(f))))}));
 const b64=b=>new Promise((y,n)=>{const r=new FileReader;r.onload=()=>y(r.result.slice(r.result.indexOf(',')+1));r.onerror=n;r.readAsDataURL(b)});
-let h=await new Response(G.app.stream().pipeThrough(new DecompressionStream('gzip'))).text();for(const k of ['volt','ash']){const t=await b64(G[k]);h=h.split('@@'+k+'@@').join(t)}
+let h=await new Response(G.app.stream().pipeThrough(new DecompressionStream('gzip'))).text();for(const k of ['volt','ash','cannon']){const t=await b64(G[k]);h=h.split('@@'+k+'@@').join(t)}
 document.open();document.write(h);document.close()}catch(e){console.error(e);document.getElementById('t').textContent='The game did not load fully. Check your connection.';document.getElementById('r').hidden=false}})()</script></body></html>'''.replace('@@L@@',json.dumps(L,separators=(',',':')))
 F.insert(0,put('index.html',I.encode()));V=json.dumps({"headers":[{"source":"/(.*).bin","headers":[{"key":"Cache-Control","value":"public, max-age=31536000, immutable"},{"key":"Content-Type","value":"application/octet-stream"}]}]}).encode();F.append(put('vercel.json',V))
 shutil.rmtree(O+"up");shutil.copy("vendor/peerjs.min.js",O+"peerjs.min.js");print(len(F),'files',sum(f['size'] for f in F)//1000,'KB',{k:len(v) for k,v in L.items()})

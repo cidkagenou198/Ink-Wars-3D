@@ -234,6 +234,7 @@ legend,.lab,.fld{color:var(--paper)}.lab input{accent-color:var(--a)}#nm,#jc{bac
 </section>
 <script id="folk0" type="application/octet-stream">@@VOLT@@</script>
 <script id="folk1" type="application/octet-stream">@@ASH@@</script>
+<script id="cann" type="application/octet-stream">@@CANN@@</script>
 <script id="fs" type="x-shader">#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 // Loop limits are uniforms: Windows drivers then keep loops as loops, and never unroll them into a huge program.
@@ -605,7 +606,7 @@ async function setupGL(again){
   if(px)while(!jobs.every(([p])=>gl.getProgramParameter(p,px.COMPLETION_STATUS_KHR))&&!gl.isContextLost())await new Promise(r=>setTimeout(r,60));
   for(const [p,b] of jobs)if(!gl.getProgramParameter(p,gl.LINK_STATUS)&&!gl.isContextLost())throw Error((gl.getShaderInfoLog(b)||'')+gl.getProgramInfoLog(p));
   const names='F W N res eye cx cy cz tanf time B0 B1 D C Ca Cb K cnt gun boost sty rel skin Cg G4 nC nB nD nP nM nR raw S A home L SUN SKY HAZE M';loc=look(pr,names);lm=pm&&look(pm,names);lf0=look(pf,names);made=kind();lo2=look(po,'T px full fx glow');lb=look(pb,'eye cx cy cz lens ex L SUN SKY HAZE time');flagsGL();bva=gl.createVertexArray();gl.bindVertexArray(bva);bbo=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bbo);gl.bufferData(gl.ARRAY_BUFFER,blob.byteLength,gl.DYNAMIC_DRAW);for(const i of [0,1]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,i*16);gl.vertexAttribDivisor(i,1)}
-  blank=gl.createVertexArray();gl.bindVertexArray(blank);if(!again)try{YARD=armory(gl);CREW=troupe(gl,coarse?2048:4096)}catch(e){console.warn(e)}gl.bindVertexArray(blank);
+  blank=gl.createVertexArray();gl.bindVertexArray(blank);if(!again)try{YARD=armory(gl);CREW=troupe(gl,coarse?2048:4096);FORGE=foundry(gl,coarse?512:768)}catch(e){console.warn(e)}gl.bindVertexArray(blank);
   const tx=(f,w,h)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,f,w,h);for(const k of ['MIN_FILTER','MAG_FILTER'])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl.LINEAR);for(const k of 'ST')gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_WRAP_'+k],gl.CLAMP_TO_EDGE);return t};
   tf=tx(gl.RGBA16F,nx,ny);tw=tx(gl.RG16F,AW,AH);LW=rich?416:coarse||lev===1?156:208;LH=rich?576:coarse||lev===1?216:288;tl=tx(gl.RGBA8,LW,LH);fl=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fl);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tl,0);ta=tx(gl.RGBA8,1024,1024);boardK='';fb=gl.createFramebuffer();fw=0;setupGL.tx=tx;
 }
@@ -660,7 +661,7 @@ function draw(ex,now){
   else if(gone){deathCam??={x,z,y};const k=Math.min(1,(180-g[me+8])/70);x=deathCam.x;z=deathCam.z;y=deathCam.y+k*16;p=-.35-k*.55;show=0}
   else{deathCam=null;const v=Math.hypot(g[me+2],g[me+3]);if(!calm){stride+=v*.02;y+=Math.sin(stride*14)*.16*Math.min(1,v*2)}
     // Behind an ink cannon you look over its tank.
-    const c=g[me+32]|0;if(c&&show){const q=CN+(c-1)*8;x=Math.max(3,Math.min(nx-4,g[q]-Math.sin(yaw)*13));z=Math.max(3,Math.min(ny-4,g[q+1]+Math.cos(yaw)*13));y=15.2;show=.5}}
+    const c=g[me+32]|0;if(c&&show){const q=CN+(c-1)*8;x=Math.max(3,Math.min(nx-4,g[q]-Math.sin(yaw)*15.5));z=Math.max(3,Math.min(ny-4,g[q+1]+Math.cos(yaw)*15.5));y=16.2;show=.5}}
   if(ads>0&&show===1){p+=kick*.012*ads;if(ads>.45)show=.5}
   if(shake>.01&&!calm){w+=Math.sin(now*.09)*shake*.012;p+=Math.cos(now*.11)*shake*.012}shake*=.88;
   const cp=Math.cos(p),cz=[Math.sin(w)*cp,Math.sin(p),-Math.cos(w)*cp],cx=[Math.cos(w),0,Math.sin(w)],cy=[cx[1]*-0-cx[2]*cz[1],cx[2]*cz[0]-cx[0]*cz[2],cx[0]*cz[1]];
@@ -697,6 +698,7 @@ function draw(ex,now){
    Gun space: x to the muzzle, y up, z to the right. */
 @@GUNS@@
 @@FOLKJS@@
+@@CANNJS@@
 const STY=[[0,.40,.60,.70],[-2,.62,1.02,.72],[-1.4,.86,1.18,1.02],[-.6,.30,.42,.74],[-.4,.52,.86,.86],[4.2,.27,.42,.58]];
 const HELD=[[6.2,.5,0],[6,.7,0],[5.2,1.2,0],[6.2,.55,0],[3.8,.4,1],[7.4,.5,0]],LOADS=[138,150,174,120,144,180];
 const ease=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
@@ -969,7 +971,7 @@ const has=id=>!((id[0]==='g'?GUNS[id.slice(1)]?.[2]:SKINS[id.slice(1)]?.[1])>0)|
 const need=n=>200*n*(n-1),rank=()=>{let n=1;while(n<999&&wallet.p>=need(n+1))n++;return n};
 const pic=(i,k=skin)=>ARM?`<img class="gs" alt="" src="${photo(i,k)}">`:'';
 /* ---- Your gun and hands, and the gun on show in the menus: a second canvas over the yard ---- */
-const g3=$('g3');let hg=null,ARM=null,YARD=null,CREW=null,SHOW=null;
+const g3=$('g3');let hg=null,ARM=null,YARD=null,CREW=null,SHOW=null,FORGE=null;
 try{hg=g3.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true});if(hg){ARM=armory(hg);SHOW=troupe(hg,2048);hg.clearColor(0,0,0,0)}}catch(e){console.warn(e);ARM=null}
 g3.addEventListener('webglcontextlost',()=>{ARM=null;g3.hidden=true});
 const COST=[.0215,.125,.24,.027,.033,.105],STAT=[[2,4,3],[5,2,2],[5,1,3],[3,4,4],[3,4,3],[4,2,5]];
@@ -1016,6 +1018,7 @@ function crew(now,ex,g,c){const dt=mode==='paused'?0:Math.min(.05,Math.max(0,(no
   // The ink cannons: foot, turntable, barrel. The tank fills in the colour of whoever is on it.
   if(YARD)for(let i=0;i<4;i++){const c=CN+i*8,o=g[c+4]|0,X=g[c],Z=g[c+1],d=[X-x,6-y,Z-z],q=[cx,cz].map(a=>a[0]*d[0]+a[1]*d[1]+a[2]*d[2]);if(q[1]<-14||Math.abs(q[0])>as*Math.max(q[1],0)+16)continue;
     const M=mt(X,0,Z,1),R=mr(1,Math.PI/2-g[c+2]),T=mm(R,mm(mt(-1.6*g[c+6],6.6,0),mm(mr(2,g[c+3]+.05*g[c+6]),mt(0,-6.6,0)))),f=o?1-g[PL+(o-1)*PS+10]/(o>1?84:54)*.55:.30;
+    if(FORGE?.ready){FORGE.draw({lod:q[1]>130?2:q[1]>(rich?80:42)?1:0,VP,M,nt:night?1:0,eye:[x,y,z],L:SUNL,parts:[R,T],fill:f,team:o?o>4?1:0:null,tilt:unit(spin(mm(M,T),[0,1,0])),far:[W,H],Z:dbuf,now});continue}
     YARD.draw(6,{lod:q[1]>130?2:q[1]>(rich?90:50)?1:0,VP,M,nt:night?1:0,eye:[x,y,z],L:SUNL,U:[0,1,0],blue:o>4,fill:f,fill0:f,tilt:unit(spin(mm(M,T),[0,1,0])),parts:[R,T],hot:0,far:[W,H],Z:dbuf})}
   for(const p of list.reverse())CREW.draw(p.b,p.opt,1)}
 // The lobby: your character, holding the gun you picked, working its reload once when you change it.
@@ -1029,7 +1032,7 @@ function lobby(now,px){const r=$('spot').getBoundingClientRect();if(r.width<20||
 function face(id){const b=bodyOf(MEN,id),W=220,H=220;if(g3.width<W||g3.height<H){g3.width=Math.max(W,g3.width);g3.height=Math.max(H,g3.height)}moveBody(b,[0,0,Math.PI+.35,0,0,0,id?0:3,0,0,0,0,.02,1],true);for(let i=0;i<20;i++)moveBody(b,[0,0,Math.PI+.35,0,0,0,id?0:3,0,0,0,0,.016,1],true);
   hg.viewport(0,0,W,H);hg.clear(hg.COLOR_BUFFER_BIT|hg.DEPTH_BUFFER_BIT);const q={VP:mm(mp(.27/6,1,1,20),mt(0,id?-1.63:-1.55,-6)),at:[0,0,0,1],eye:[0,1.6,6],L:unit([-.45,.6,.65]),rim:[.5,.42,.5],sun:1};SHOW.draw(b,q,0);SHOW.draw(b,q,1);const c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').drawImage(g3,0,g3.height-H,W,H,0,0,W,H);hg.clear(hg.COLOR_BUFFER_BIT|hg.DEPTH_BUFFER_BIT);return c.toDataURL()}
 // Memory is set aside here, between frames: growing it would cut off anything that is looking at it.
-async function cast(){if(YARD)for(let i=0;i<7;i++){YARD.mesh(i);await wait(0)}for(const i of [hero,1-hero]){await unpackFolk(i,'folk'+i);for(let k=0;k<=MEN;k++)bodyOf(k,i);await CREW?.load(i);if(SHOW)await SHOW.load(i);if(SHOW)$('hp'+i).src=face(i),$('hp'+i).hidden=false,words();await wait(0)}}
+async function cast(){if(YARD)for(let i=0;i<7;i++){YARD.mesh(i);await wait(0)}if(FORGE)try{await unpackCannon();await FORGE.load()}catch(e){console.warn(e)}for(const i of [hero,1-hero]){await unpackFolk(i,'folk'+i);for(let k=0;k<=MEN;k++)bodyOf(k,i);await CREW?.load(i);if(SHOW)await SHOW.load(i);if(SHOW)$('hp'+i).src=face(i),$('hp'+i).hidden=false,words();await wait(0)}}
 // Turntable for the lobby and the shop. Drag it to turn the gun yourself.
 let peek=null,turnY3=.6,spinV=.006,held3=null,told='';
 const stage=$('stage'),wide=matchMedia('(min-width:720px) and (min-aspect-ratio:5/4)');

@@ -58,6 +58,8 @@ The game logic, the liquid ink, the bodies, the cloth and every sound are writte
 | `src/body.blood`, `src/cloth.blood`, `src/flag.blood` | how characters, clothes and flags move |
 | `src/reload.blood` | reloads and recoil (made from `gen/reload.tpl`) |
 | `src/synth.blood` | every sound |
+| `web/cannon.js` | draws the Blender ink cannon |
+| `gen/models` | turns the Blender models into game files |
 | `web/` | the drawing code and the page |
 | `gen/` | scripts that put the page together, and small tests |
 | `tools/` | multiplayer tests |

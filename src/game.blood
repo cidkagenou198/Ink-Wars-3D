@@ -1077,8 +1077,8 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
                 let c = CN + (post - 1) * 8
                 g[c + 2] = g[o + YAW]
                 g[c + 3] = clamp(g[o + PITCH], -0.25, 1.1)
-                px = g[c] - std.f32.sin(g[o + YAW]) * 9.0
-                pz = g[c + 1] + std.f32.cos(g[o + YAW]) * 9.0
+                px = g[c] - std.f32.sin(g[o + YAW]) * 10.4
+                pz = g[c + 1] + std.f32.cos(g[o + YAW]) * 10.4
                 up = 0.0
                 g[o + VUP] = 0.0
                 carry_x = px - x
@@ -1210,9 +1210,9 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
                     let cp = std.f32.cos(pit)
                     let fx = std.f32.sin(g[o + YAW]) * cp
                     let fz = 0.0 - std.f32.cos(g[o + YAW]) * cp
-                    let bx = g[c] + fx * 11.0
-                    let by = 6.6 + std.f32.sin(pit) * 11.0
-                    let bz = g[c + 1] + fz * 11.0
+                    let bx = g[c] + fx * 8.6
+                    let by = 6.6 + std.f32.sin(pit) * 8.6
+                    let bz = g[c + 1] + fz * 8.6
                     let sp: f32 = 2.75
                     let uy = std.f32.sin(pit) * sp + 0.22
                     shoot(mut g, bx, by, bz, fx * sp, uy, fz * sp, 5.2, k.to_f32())
