@@ -54,6 +54,11 @@ pub fn above(x: f32, lo: f32) -> f32 { if x > lo { x } else { lo } }
 @inline
 pub fn below(x: f32, hi: f32) -> f32 { if x < hi { x } else { hi } }
 @inline
+priv fn ease(x: f32) -> f32 {
+    let t = below(above(x, 0.0), 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+@inline
 priv fn dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
 @inline
 priv fn cross(a: V3, b: V3) -> V3 { v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
@@ -64,6 +69,8 @@ priv fn place(j: [f32], b: u64) -> V3 { v3(j[b * 3], j[b * 3 + 1], j[b * 3 + 2])
 @inline
 priv fn spun(m: [f32], o: u64, d: V3) -> V3 { v3(m[o] * d.x + m[o + 1] * d.y + m[o + 2] * d.z, m[o + 4] * d.x + m[o + 5] * d.y + m[o + 6] * d.z, m[o + 8] * d.x + m[o + 9] * d.y + m[o + 10] * d.z) }
 
+const DIP: V3 = V3 { x: 0.10, y: -0.08, z: 0.05 }
+const LEAN: f32 = 0.28
 /// How each gun is carried: in from the shoulder, up, forward, metres per gun unit, how far the upper body turns side on.
 const CARRY: [f32; 30] = [
     -0.005, -0.085, 0.315, 0.084, 0.84,
@@ -105,7 +112,9 @@ pub fn feel(mut s: [f32], w: [f32]) {
     let dt = w[W_DT]
     s[S_CLOCK] += dt
     s[S_TURN] = 3.14159265 - w[W_YAW]
-    s[S_PITCH] += (w[W_PITCH] - s[S_PITCH]) * below(dt * 24.0, 1.0)
+    // Changing the cannon's tank, they stand level, however high or low they were aiming.
+    let busy = if w[W_GUN] == 2.0 && w[W_LOAD] > 0.0 && w[W_LOAD] < 0.88 { 0.06 } else { 1.0 }
+    s[S_PITCH] += (w[W_PITCH] * busy - s[S_PITCH]) * below(dt * (if w[W_GUN] == 2.0 && w[W_LOAD] > 0.0 { 14.0 } else { 24.0 }), 1.0)
     let fx = std.f32.sin(w[W_YAW])
     let fz = 0.0 - std.f32.cos(w[W_YAW])
     let ease = below(dt * 14.0, 1.0)
@@ -204,6 +213,12 @@ priv fn stance(s: [f32], w: [f32], mut a: [f32]) {
     }
     // The left shoulder comes forward to reach the front of a long gun.
     if gun != 4 && w[W_POST] < 0.5 { a[19] -= 0.40 * live * (1.0 - s[S_STYLE]) }
+    if gun == 2 && w[W_POST] < 0.5 {
+        // Head tipped away from the cannon on the shoulder.
+        let tip = LEAN * live
+        a[14] -= tip * 0.45
+        a[17] -= tip * 0.55
+    }
     // Weight on one leg, a hip out, the head a little to one side.
     let y = s[S_STYLE] * live
     if y > 0.001 {
@@ -423,6 +438,9 @@ pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], m
     let shoulder = through(m, 120, place(joint, 11))
     let back = CARRY[e + 2] * small + wide * 0.35 - s[S_KICK] * (if gun == 2 { 0.09 } else { 0.035 })
     let at = plus(shoulder, plus(times(right, wide - CARRY[e]), plus(times(up, CARRY[e + 1]), times(ahead, back))))
+    // The cannon sits on the shoulder, so it is kept off the head and the headphones.
+    let off = if gun == 2 { if big > 0.5 { v3(0.03, 0.0, 0.02) } else { v3(0.02, -0.035, 0.03) } } else { v3(0.0, 0.0, 0.0) }
+    at = plus(at, plus(times(ahead, off.x), plus(times(up, off.y), times(right, off.z))))
     let out = right
     let y = s[S_STYLE] * s[S_STYLE] * (3.0 - 2.0 * s[S_STYLE]) * (1.0 - die)
     let pose = ((if small < 0.95 { 0 } else { 6 }) + gun) * 10
@@ -476,7 +494,24 @@ pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], m
     o[g + 10] = right.z
     o[g + 11] = at.z
     let much = size * 0.55
-    swivel(mut o, g + 12, v3(0.0 - o[2] * much, below(o[1], 1.2) * much, o[0] * much), v3(o[3], o[4], o[5]), v3(0.0, 0.0, 0.0))
+    if gun == 2 {
+        // Seen from outside, its reload is held out in front of the body: turned on the shoulder its tail would go through the head.
+        let f = w[W_LOAD]
+        // Out first and then round; on the way back round first and then in.
+        let swap = ease((f - 0.62) / 0.06)
+        let dip = if f > 0.03 && f < 0.17 { std.f32.sin((f - 0.03) * 22.44) } else { 0.0 }
+        let ka = ease(f / 0.08) - swap
+        let kb = swap - ease((f - 0.90) / 0.10)
+        let ta = ease((f - 0.035) / 0.10) - swap
+        let tb = swap - ease((f - 0.86) / 0.09)
+        let jolt = if f > 0.545 && f < 0.60 { 0.03 * std.f32.sin((f - 0.545) * 57.1) } else { 0.0 }
+        let churn = if f > 0.68 && f < 0.87 { 0.012 * std.f32.sin((f - 0.67) * 119.7) } else { 0.0 }
+        let p = plus(times(v3(0.178, 0.021, 0.026), ka), times(v3(0.209, -0.173, 0.098), kb))
+        let t = plus(times(v3(-0.43, -1.08, -0.62), ta), times(v3(-0.86, -0.70, 0.03), tb))
+        swivel(mut o, g + 12, plus(less(p, times(off, ka + kb)), plus(v3(jolt, churn, 0.0), times(DIP, dip))), t, v3(0.0, 0.0, 0.0))
+    } else {
+        swivel(mut o, g + 12, v3(0.0 - o[2] * much, below(o[1], 1.2) * much, o[0] * much), v3(o[3], o[4], o[5]), v3(0.0, 0.0, 0.0))
+    }
     chain(mut o, g, g, g + 12)
     let r: u64 = 0
     while r < 3 {
