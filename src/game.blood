@@ -106,13 +106,13 @@ pub const DUAL: u64 = 4
 pub const SYNTH: u64 = 5
 
 /// How a shot travels, by gun: pull of gravity, speed kept each step, damage out of 7, splash per size.
-const FLIGHT: [f32; 24] = [
+pub const FLIGHT: [f32; 24] = [
     1.0, 0.994, 1.0, 3.6,
     1.5, 0.968, 1.0, 3.3,
-    1.0, 0.998, 7.0, 4.2,
+    1.0, 0.998, 7.0, 3.6,
     0.22, 1.0, 1.5, 5.8,
     0.95, 0.997, 1.5, 3.1,
-    0.12, 1.0, 4.0, 3.3,
+    0.12, 1.0, 4.0, 5.0,
 ]
 /// Where shots landed, for the ear: a counter, then sixteen rows of x, y, z and what it was
 /// (the gun, plus 10 for a hit on somebody, plus 100 for a blue shot).
@@ -370,7 +370,7 @@ priv fn wrap(a: f32) -> f32 {
 }
 
 /// Paints ground cells of one kind: lays `side`'s ink, wipes the rival's and shoves the flow.
-priv fn splat(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u64, ny: u64,
+pub fn splat(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u64, ny: u64,
     x: f32, z: f32, r: f32, vx: f32, vz: f32, side: f32, amount: f32, shove: f32, kind: f32) {
     // Fresh ink always moves a little, which wakes the floor there.
     let push = if amount > 0.0 { std.num.max(shove, 0.10) } else { shove }
@@ -409,7 +409,7 @@ priv fn splat(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], 
 }
 
 /// Paints one stretch of wall: `at` is the first column, `len` its width, `row` 0 or 24.
-priv fn smear(mut wa: [f32], mut wb: [f32], at: u64, len: u64, row: u64, tall: f32, s: f32, y: f32, r: f32, side: f32) {
+pub fn smear(mut wa: [f32], mut wb: [f32], at: u64, len: u64, row: u64, tall: f32, s: f32, y: f32, r: f32, side: f32, much: f32) {
     let x = clamp(s - r, 0.0, len.to_f32() - 1.0).to_u64()
     let x1 = clamp(s + r + 1.0, 0.0, len.to_f32() - 1.0).to_u64()
     let y0 = clamp(y - r, 0.0, tall - 1.0).to_u64()
@@ -424,10 +424,10 @@ priv fn smear(mut wa: [f32], mut wb: [f32], at: u64, len: u64, row: u64, tall: f
                 let w = 1.0 - d * d
                 let i = (row + j) * AW + at + x
                 if side < 0.5 {
-                    wa[i] = std.num.min(wa[i] + w * 1.25, 2.2)
+                    wa[i] = std.num.min(wa[i] + w * 1.25 * much, 2.2)
                     wb[i] *= 1.0 - 0.9 * w
                 } else {
-                    wb[i] = std.num.min(wb[i] + w * 1.25, 2.2)
+                    wb[i] = std.num.min(wb[i] + w * 1.25 * much, 2.2)
                     wa[i] *= 1.0 - 0.9 * w
                 }
             }
@@ -1156,6 +1156,12 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
             pz = clamp(pz, GIRTH + 1.0, ny.to_f32() - 2.0 - GIRTH)
             g[o + VX] = clamp(px - x - carry_x, -2.0, 2.0)
             g[o + VZ] = clamp(pz - z - carry_z, -2.0, 2.0)
+            // Squeezed between boxes with nowhere to go: up and onto the one that caught them.
+            let caught = inside(g, px, up + 1.5, pz)
+            if caught < CRATES {
+                up = g[CR + caught * 5 + 4]
+                g[o + VUP] = 0.0
+            }
             g[o + X] = px
             g[o + Z] = pz
             g[o + UP] = up
@@ -1348,8 +1354,6 @@ priv fn fly(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32]
     g[o + 4] -= DROP * FLIGHT[made * 4]
     g[o + 3] *= FLIGHT[made * 4 + 1]
     g[o + 5] *= FLIGHT[made * 4 + 1]
-    let vx = g[o + 3] * 0.2
-    let vz = g[o + 5] * 0.2
     let size = r * FLIGHT[made * 4 + 3] + 0.9
     let blue: f32 = if side > 0.5 { 100.0 } else { 0.0 }
     let w = nx.to_f32()
@@ -1371,6 +1375,7 @@ priv fn fly(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32]
                     // A person can take more from a computer rival, most of all on easy.
                     let foe = g[8 + from]
                     let hurt = damage(r) * (if g[e + CTRL] == 0.0 && foe > 0.5 { if foe < 1.5 { 0.45 } else { if foe < 2.5 { 0.62 } else { 0.85 } } } else { 1.0 })
+                    let fresh = g[e + FLASH]
                     g[e + FLASH] = 1.0
                     g[me + METER] = clamp(g[me + METER] + 0.03 + 0.01 * hurt, 0.0, 1.0)
                     // A player on another machine takes the damage there, and tells everyone.
@@ -1379,8 +1384,10 @@ priv fn fly(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32]
                         return
                     }
                     g[e + HP] -= hurt
-                    g[e + VX] += g[o + 3] * 0.1
-                    g[e + VZ] += g[o + 5] * 0.1
+                    // One hit rocks you; a stream of them must not rattle you about.
+                    let jolt = 0.1 / (1.0 + 6.0 * fresh)
+                    g[e + VX] += g[o + 3] * jolt
+                    g[e + VZ] += g[o + 5] * jolt
                     if from == 0 { count(mut s, 7) }
                     if k == 0 { count(mut s, 3) }
                     if g[e + HP] <= 0.0 {
@@ -1395,80 +1402,55 @@ priv fn fly(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32]
         }
         k += 1
     }
-    let c = inside(g, x, y, z)
-    if c < CRATES {
-        g[o + 6] = 0.0
-        knock(mut g, c, g[o + 3], g[o + 5], r)
-        count(mut s, 2)
-        heard(mut g, ox, oy, oz, r, blue)
-        if made == BASS { burst_open(mut g, mut s, ox, std.num.max(oy, 0.5), oz, 0.0 - g[o + 3], 0.0 - g[o + 5], from.to_f32(), r > 4.6) }
-        let n = CR + c * 5
-        if oy >= g[n + 4] {
-            if c < SLIDES { splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, size, 0.0, 0.0, side, 0.9, 0.0, c.to_f32() + 1.0) }
-            bounce(mut g, o, r, 1)
+    // Does the blob touch anything on this step? Its middle counts, and so does its rim on a box's edge.
+    let step = ahead_of(g, ox, oy, oz, x - ox, y - oy, z - oz, 1.0, w, h)
+    let rim = r * 0.6
+    let graze = CRATES
+    if step.face == NOWHERE {
+        let c: u64 = 0
+        while c < CRATES {
+            let n = CR + c * 5
+            let was = ox > g[n] - rim && ox < g[n + 2] + rim && oz > g[n + 1] - rim && oz < g[n + 3] + rim && oy < g[n + 4] + rim
+            if !was {
+                // Half way as well: fast shots cover more than a box's corner in one step.
+                for k in 1..5u64 {
+                    let f = k.to_f32() * 0.25
+                    let hx = ox + (x - ox) * f
+                    let hy = oy + (y - oy) * f
+                    let hz = oz + (z - oz) * f
+                    if hx > g[n] - rim && hx < g[n + 2] + rim && hz > g[n + 1] - rim && hz < g[n + 3] + rim && hy < g[n + 4] + rim { graze = c }
+                }
+            }
+            c += 1
+        }
+    }
+    let caught = inside(g, x, y, z)
+    if step.face != NOWHERE || graze < CRATES || caught < CRATES {
+        if step.face > 5 && step.y > WALL {
+            g[o + 6] = 0.0
             return
         }
-        let at = column(g, c)
-        let sx = (g[n + 2] - g[n] + 0.1).to_u64()
-        let sz = (g[n + 3] - g[n + 1] + 0.1).to_u64()
-        let tall = g[n + 4]
-        if ox <= g[n] { smear(mut wa, mut wb, at, sz, ROWS, tall, z - g[n + 1], y, size, side) } else {
-            if ox >= g[n + 2] { smear(mut wa, mut wb, at + sz, sz, ROWS, tall, z - g[n + 1], y, size, side) } else {
-                if oz <= g[n + 1] { smear(mut wa, mut wb, at + 2 * sz, sx, ROWS, tall, x - g[n], y, size, side) } else {
-                    smear(mut wa, mut wb, at + 2 * sz + sx, sx, ROWS, tall, x - g[n], y, size, side)
-                }
-            }
-        }
-        splat(mut u, mut v, mut a, mut b, q, nx, ny, ox, oz, size * 0.6, 0.0, 0.0, side, 0.35, 0.05, 0.0)
-        bounce(mut g, o, r, if ox <= g[n] || ox >= g[n + 2] { 0 } else { 2 })
-        return
-    }
-    if x < 1.0 || z < 1.0 || x > w - 1.0 || z > h - 1.0 {
-        g[o + 6] = 0.0
-        if y < WALL && y > 0.0 {
+        let hit = shatter(mut g, mut u, mut v, mut a, mut b, q, mut wa, mut wb, nx, ny, ox, oy, oz, x - ox, y - oy, z - oz, r, size, from.to_f32(), side)
+        if hit.face != NOWHERE || caught < CRATES || step.face != NOWHERE {
+            g[o + 6] = 0.0
             count(mut s, 2)
-            heard(mut g, ox, y, oz, r, blue)
-            if made == BASS { burst_open(mut g, mut s, ox, oy, oz, 0.0 - g[o + 3], 0.0 - g[o + 5], from.to_f32(), r > 4.6) }
-            if z < 1.0 { smear(mut wa, mut wb, 0, nx, 0, WALL, x, y, size, side) } else {
-                if x > w - 1.0 { smear(mut wa, mut wb, nx, ny, 0, WALL, z, y, size, side) } else {
-                    if z > h - 1.0 { smear(mut wa, mut wb, nx + ny, nx, 0, WALL, x, y, size, side) } else {
-                        smear(mut wa, mut wb, 2 * nx + ny, ny, 0, WALL, z, y, size, side)
-                    }
-                }
+            let up = std.num.max(hit.y, 0.0)
+            heard(mut g, hit.x, up, hit.z, r, blue)
+            if hit.face < 5 { knock(mut g, hit.box, g[o + 3], g[o + 5], r) }
+            let back: f32 = if hit.face == 5 || hit.face == 4 { 1.0 } else { -1.0 }
+            let away = 0.4 / (std.f32.sqrt((x - ox) * (x - ox) + (z - oz) * (z - oz)) + 0.4)
+            if made == BASS { burst_open(mut g, mut s, hit.x - (x - ox) * away, std.num.max(up, 0.5), hit.z - (z - oz) * away, back * g[o + 3], back * g[o + 5], from.to_f32(), r > 4.6) }
+            if made == DUAL && hit.face != NOWHERE {
+                g[o] = hit.x - (x - ox) * away
+                g[o + 1] = std.num.max(up, 0.5)
+                g[o + 2] = hit.z - (z - oz) * away
+                bounce(mut g, o, r, if hit.face == 4 || hit.face == 5 { 1 } else { if hit.face < 2 || hit.face == 7 || hit.face == 9 { 0 } else { 2 } })
             }
-            splat(mut u, mut v, mut a, mut b, q, nx, ny, clamp(x, 2.0, w - 3.0), clamp(z, 2.0, h - 3.0), size * 0.6, 0.0, 0.0, side, 0.35, 0.05, 0.0)
-            bounce(mut g, o, r, if x < 1.0 || x > w - 1.0 { 0 } else { 2 })
+            return
         }
-        return
     }
-    if y < 0.4 {
-        g[o + 6] = 0.0
-        count(mut s, 2)
-        heard(mut g, x, 0.0, z, r, blue)
-        splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, size, vx, vz, side, 0.72, if made == BASS { 0.9 } else { 0.2 }, 0.0)
-        if made == BASS { burst_open(mut g, mut s, x, 0.6, z, g[o + 3], g[o + 5], from.to_f32(), r > 4.6) }
-        bounce(mut g, o, r, 1)
-        return
-    }
-    // Synth-Wave draws a line of ink under its whole path; the cannon's blob dribbles.
+    // The cannon's blob dribbles. Every other shot keeps its ink to itself until it lands.
     if made == BASS && g[3].to_u64() % 3 == 0 { splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, 3.4, 0.0, 0.0, side, 0.5, 0.02, 0.0) }
-    if made == SYNTH {
-        // Twice a step, so that the line has no waist, and over the tops of the boxes it passes.
-        let half: u64 = 0
-        while half < 2 {
-            let t: f32 = if half == 0 { 0.5 } else { 1.0 }
-            let lx = ox + (x - ox) * t
-            let lz = oz + (z - oz) * t
-            splat(mut u, mut v, mut a, mut b, q, nx, ny, lx, lz, 5.6, 0.0, 0.0, side, 0.42, 0.02, 0.0)
-            for c in 0..SLIDES {
-                let n = CR + c * 5
-                if lx > g[n] - 2.0 && lx < g[n + 2] + 2.0 && lz > g[n + 1] - 2.0 && lz < g[n + 3] + 2.0 && y > g[n + 4] {
-                    splat(mut u, mut v, mut a, mut b, q, nx, ny, lx, lz, 5.6, 0.0, 0.0, side, 0.5, 0.0, c.to_f32() + 1.0)
-                }
-            }
-            half += 1
-        }
-    }
     g[o] = x
     g[o + 1] = y
     g[o + 2] = z
@@ -1535,7 +1517,7 @@ pub fn pack(a: [f32], b: [f32], u: [f32], v: [f32], mut out: [f32], wa: [f32], w
 /// Plays a match between computer players. Returns the painted share, or -1 if anyone got out.
 priv fn play(steps: u64, level: f32, first: u64) -> f32 {
     let n: u64 = 208 * 288
-    let g = Vec.filled<f32>(1900, 0.0)
+    let g = Vec.filled<f32>(2040, 0.0)
     let s = Vec.filled<u32>(16, 0)
     let u = Vec.filled<f32>(n, 0.0)
     let v = Vec.filled<f32>(n, 0.0)
@@ -1566,6 +1548,11 @@ priv fn play(steps: u64, level: f32, first: u64) -> f32 {
         k = 0
         while k < PEOPLE {
             let o = PL + k * PS
+            // Those who are popped lie where they fell, and a box may slide over them.
+            if g[o + GONE] > 0.0 {
+                k += 1
+                continue
+            }
             if g[o + UP] < 0.0 || inside(g, g[o + X], g[o + UP] + 1.5, g[o + Z]) < CRATES { return -1.0 }
             if g[o + X] < 5.0 || g[o + X] > 203.0 || g[o + Z] < 5.0 || g[o + Z] > 283.0 { return -1.0 }
             k += 1

@@ -15,7 +15,7 @@ r("  int m=full?cnt:0; for(int i=0;i<m;i++)","  for(int i=0;i<nC;i++){ vec3 q=ve
 r("    vec2 w=min(p.xz-1.,N-1.-p.xz);","    for(int i=0;i<nC;i++) a*=mix(.35,1.,smoothstep(3.5,8.5,length(p.xz-G4[i])));\n    vec2 w=min(p.xz-1.,N-1.-p.xz);")
 # ---- sizes and places in the engine's memory
 r("const nx=144,ny=208,n=nx*ny,AW=704,AH=48,PL=16,PS=32;","const nx=208,ny=288,n=nx*ny,AW=992,AH=48,PL=16,PS=40,MEN=8,SH=336,CR=1104,BOX=14,BL=1176,LOG=1192,HITS=1704,CN=1780;")
-r("g:1320,s:16,inp:32","g:1900,s:16,inp:64")
+r("g:1320,s:16,inp:32","g:2040,s:16,inp:64")
 r("Cg nB nD nP","Cg G4 nC nB nD nP")
 r("let blank,dbuf,","let camUp=0,kL=0,kR=0,blank,dbuf,")
 r("x=72+Math.sin(a)*58;z=104+Math.cos(a)*88;y=27;w=Math.atan2(72-x,z-104);p=-.36;show=0}","x=104+Math.sin(a)*84;z=144+Math.cos(a)*122;y=32;w=Math.atan2(104-x,z-144);p=-.36;show=0}")

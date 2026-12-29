@@ -7,9 +7,9 @@ with sync_playwright() as p:
     g.goto('file://'+__import__('os').path.abspath('web/index.html')+'',wait_until='domcontentloaded');g.wait_for_function('window.ink&&ink.ready',timeout=90000);g.wait_for_function("!document.getElementById('hp0').hidden&&!document.getElementById('hp1').hidden",timeout=60000)
     print('old save turned into',g.evaluate('ink.bank()'))
     P=lambda:g.evaluate('({...ink.stats(),x:ink.view("g")[16],z:ink.view("g")[17],up:ink.view("g")[35],shots:ink.view("s")[1],t:ink.view("g")[0]})')
-    g.evaluate('ink.bank(2000)');g.click('#shop');print('shop',[x.replace('\n',' ') for x in g.locator('#store button').all_inner_texts()])
+    g.click('#tabs [data-t=guns]');print('shop',[x.replace('\n',' ') for x in g.locator('#store button').all_inner_texts()])
     for k in(1,2,4,5): g.click(f'#store button[data-id=g{k}]')
-    print('after buying',g.evaluate('ink.bank()'));g.click('#go');g.click('label:has(#h1)');g.click('#go');g.wait_for_function('ink.view("g")[0]<119.9',timeout=60000);a=P()
+    print('after buying',g.evaluate('ink.bank()'));g.click('#tabs [data-t=hero]');g.click('label:has(#h1)');g.click('#go');g.wait_for_function('ink.view("g")[0]<119.9',timeout=60000);a=P()
     keep='ink.view("g")[24]=0;ink.view("g")[23]=7;ink.view("g")[25]=1e4;'
     g.keyboard.down('w');g.wait_for_timeout(1500);g.keyboard.up('w');d=P();print('moved',round(a['z']-d['z'],1),'ms a frame here',round(d['ema']))
     for k in '123456':
@@ -24,7 +24,7 @@ with sync_playwright() as p:
     g.mouse.up();print('burst with pistols, both kick: left',round(max(a for a,b in q),2),'right',round(max(b for a,b in q),2));g.evaluate('ink.view("g")[37]=0')
     g.evaluate('ink.tally[0]=3;ink.view("g")[0]=.3');g.wait_for_function('ink.stats().mode=="over"',timeout=20000);print(g.inner_text('#ttl'),'|',g.inner_text('#earn').split('\n'))
     print('numbers ok',g.evaluate('[...ink.view("g")].every(Number.isFinite)&&[...ink.bodies.values()].every(b=>[...b.v("m")].every(Number.isFinite)&&[...b.v("out")].every(Number.isFinite))'))
-    g.set_viewport_size({'width':390,'height':800});g.click('#quit');g.wait_for_timeout(1500);g.screenshot(path='/tmp/ph1.png');g.click('#shop');g.wait_for_timeout(600);g.screenshot(path='/tmp/ph2.png')
+    g.set_viewport_size({'width':390,'height':800});g.click('#quit');g.wait_for_timeout(1500);g.screenshot(path='/tmp/ph1.png');g.click('#tabs [data-t=guns]');g.wait_for_timeout(600);g.screenshot(path='/tmp/ph2.png')
     print('problems',bad);c.close()
     c=b.new_context(viewport={'width':844,'height':390},has_touch=True,is_mobile=True);g=c.new_page();g.on('pageerror',lambda e:print('ERR',e));g.goto('file://'+__import__('os').path.abspath('web/index.html')+'',wait_until='domcontentloaded');g.wait_for_function('window.ink&&ink.ready',timeout=90000);g.wait_for_function("!document.getElementById('hp1').hidden",timeout=60000);g.wait_for_timeout(1500);g.screenshot(path='/tmp/ph3.png');g.click('#go');g.wait_for_function('ink.view("g")[0]<118.5',timeout=60000);g.evaluate('ink.view("g")[16]=30;ink.view("g")[17]=241;ink.view("g")[24]=0;ink.aim(.25,.08);ink.res(1)');g.wait_for_timeout(700);print('touch: cannon button',g.is_visible('#te'));g.screenshot(path='/tmp/ph4.png')
     y0=g.evaluate('ink.stats().yaw');g.evaluate('''()=>{const c=document.getElementById('c'),e=(t,x,y,id)=>c.dispatchEvent(new PointerEvent(t,{pointerType:'touch',pointerId:id,clientX:x,clientY:y,bubbles:true,cancelable:true}));e('pointerdown',120,280,5);e('pointermove',120,235,5);e('pointerdown',500,150,6);e('pointermove',560,150,6)}''');z0=g.evaluate('ink.view("g")[17]');g.wait_for_timeout(700);print('touch: walked',round(z0-g.evaluate('ink.view("g")[17]'),1),'turned',round(g.evaluate('ink.stats().yaw')-y0,2))

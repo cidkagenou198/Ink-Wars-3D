@@ -1,11 +1,13 @@
 /// Splash: the drops a shot throws up where it lands. They fly, fall, and leave spots of their own.
 ///
 /// `d[0]` is the last landing seen, `d[1]` the next free row, `d[2]` the dice. Drops start at SPRAY, eight numbers each:
-/// place, speed, size (0 when gone), and side (1 orange, -1 blue).
+/// place, speed, size (0 when gone), and side (1 orange, -1 blue). Five more each from MODES on: 0 in the air, or the face
+/// it runs over plus one; which box; how wide a trail it leaves; and where that box was, to go along with it.
 namespace ink
 
 pub const SPRAY: u64 = 8
-pub const DROPS: u64 = 220
+pub const DROPS: u64 = 420
+pub const MODES: u64 = 3368
 
 @overflow(wrap)
 priv fn dice(mut d: [f32]) -> f32 {
@@ -15,7 +17,7 @@ priv fn dice(mut d: [f32]) -> f32 {
 }
 
 /// How many drops each gun's shot throws, how fast, and how big: Amp, Riot, Bass, Pulse, Dual, Synth.
-const THROW: [f32; 18] = [
+pub const THROW: [f32; 18] = [
     4.0, 0.34, 0.26,
     2.0, 0.38, 0.27,
     22.0, 0.85, 0.50,
@@ -37,7 +39,8 @@ priv fn throw_up(mut d: [f32], g: [f32], nx: f32, ny: f32, o: u64) {
     let wx: f32 = 0.0
     let wz: f32 = 0.0
     let up: f32 = 1.0
-    if y > 0.9 && !body {
+    if !body { return }
+    if false {
         if x < 5.0 { wx = 1.0 } else { if x > nx - 5.0 { wx = -1.0 } else { if z < 5.0 { wz = 1.0 } else { if z > ny - 5.0 { wz = -1.0 } } } }
         for c in 0..CRATES {
             let n = CR + c * 5
@@ -71,8 +74,200 @@ priv fn throw_up(mut d: [f32], g: [f32], nx: f32, ny: f32, o: u64) {
     }
 }
 
-/// One step of every drop. A spot is laid where one lands; in standing ink it makes a small ring instead.
-pub fn spatter(mut d: [f32], g: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u64, ny: u64) {
+/// The next free row, wiped. The oldest gives way.
+priv fn fresh_row(mut d: [f32], mode: f32, box: u64, g: [f32]) -> u64 {
+    let i = d[1].to_u64() % DROPS
+    d[1] = (d[1] + 1.0) % DROPS.to_f32()
+    let m = MODES + i * 5
+    d[m] = mode
+    d[m + 1] = box.to_f32()
+    d[m + 3] = g[CR + box * 5]
+    d[m + 4] = g[CR + box * 5 + 1]
+    i
+}
+
+priv fn set_row(mut d: [f32], i: u64, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, r: f32, side: f32, trail: f32) {
+    let e = SPRAY + i * 8
+    d[e] = x
+    d[e + 1] = y
+    d[e + 2] = z
+    d[e + 3] = vx
+    d[e + 4] = vy
+    d[e + 5] = vz
+    d[e + 6] = r
+    d[e + 7] = side
+    d[MODES + i * 5 + 2] = trail
+}
+
+/// Which way a face looks, as x, y, z in turn.
+priv fn faces(face: u64, axis: u64) -> f32 {
+    if axis == 1 { return if face == 4 || face == 5 { 1.0 } else { 0.0 } }
+    if axis == 0 { return if face == 0 || face == 7 { -1.0 } else { if face == 1 || face == 9 { 1.0 } else { 0.0 } } }
+    if face == 2 || face == 8 { -1.0 } else { if face == 3 || face == 6 { 1.0 } else { 0.0 } }
+}
+
+/// A blob has broken: every parcel that landed runs outwards as a sheet and throws up a drop; the others fly on.
+priv fn scatter(mut d: [f32], g: [f32], nx: f32, ny: f32, o: u64) {
+    let x = g[o]
+    let y = g[o + 1]
+    let z = g[o + 2]
+    let vx = g[o + 3]
+    let vy = g[o + 4]
+    let vz = g[o + 5]
+    let r = g[o + 6]
+    let side: f32 = if g[o + 7] > 3.5 { -1.0 } else { 1.0 }
+    let gun = maker(r)
+    let size = r * FLIGHT[gun * 4 + 3] + 0.9
+    let throw = THROW[gun * 3 + 1]
+    let n = parcels(r)
+    let turn = turn_of(x, z)
+    let l = std.f32.sqrt(vx * vx + vy * vy + vz * vz) + 0.0001
+    let far = 1.15 + (2.0 * r + 1.0) / l
+    // One parcel's own size, if the blob's ink is shared out evenly.
+    let bead = r * std.f32.pow(1.0 / n.to_f32(), 0.3333)
+    for i in 0..n {
+        let p = parcel(i, n, r, turn, vx, vy, vz)
+        let h = ahead_of(g, x + p.x, std.num.max(y + p.y, 0.05), z + p.z, vx, vy, vz, far, nx, ny)
+        let pl = std.f32.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) + 0.0001
+        if h.face == NOWHERE {
+            // Past the edge: on its way, a little slower and a little wider.
+            let k = 0.70 + 0.25 * dice(mut d)
+            let e = fresh_row(mut d, 0.0, 0, g)
+            set_row(mut d, e, x + p.x + vx, std.num.max(y + p.y + vy, 0.3), z + p.z + vz, vx * k + p.x / pl * 0.10, vy * k + p.y / pl * 0.10 + 0.04, vz * k + p.z / pl * 0.10, bead * (0.65 + 0.4 * dice(mut d)), side, 0.0)
+            continue
+        }
+        let fx = faces(h.face, 0)
+        let fy = faces(h.face, 1)
+        let fz = faces(h.face, 2)
+        // Outwards from the middle of the blob, flat on the face, with some disorder.
+        let away = p.x * fx + p.y * fy + p.z * fz
+        let ax = p.x - fx * away + (dice(mut d) - 0.5) * 0.7 * pl * (1.0 - fx * fx)
+        let ay = p.y - fy * away + (dice(mut d) - 0.5) * 0.7 * pl * (1.0 - fy * fy)
+        let az = p.z - fz * away + (dice(mut d) - 0.5) * 0.7 * pl * (1.0 - fz * fz)
+        let al = std.f32.sqrt(ax * ax + ay * ay + az * az) + 0.0001
+        // Ink that comes in at a slant keeps going that way.
+        let head = vx * fx + vy * fy + vz * fz
+        let keep = std.num.min(0.30, 0.9 / l)
+        let tx = (vx - fx * head) * keep
+        let ty = (vy - fy * head) * keep
+        let tz = (vz - fz * head) * keep
+        let q = dice(mut d)
+        let fast = size * (0.10 + 0.13 * q)
+        let e = fresh_row(mut d, h.face.to_f32() + 1.0, h.box, g)
+        set_row(mut d, e, h.x, h.y, h.z, ax / al * fast + tx, ay / al * fast + ty, az / al * fast + tz, bead * 0.55, side, std.num.max(size * (0.15 + 0.10 * dice(mut d)), 1.05))
+        // The crown: some of it leaves the face again, up and out.
+        if dice(mut d) < 0.62 {
+            let s = throw * (0.45 + 0.9 * dice(mut d))
+            let up = s * (0.55 + 0.7 * dice(mut d))
+            let k = fresh_row(mut d, 0.0, 0, g)
+            let w = dice(mut d)
+            set_row(mut d, k, h.x + fx * 0.5, h.y + fy * 0.5 + 0.1, h.z + fz * 0.5, ax / al * s * 0.8 + fx * up + tx * 0.5, ay / al * s * 0.8 + fy * up * 1.3 + ty * 0.5 + 0.08, az / al * s * 0.8 + fz * up + tz * 0.5, bead * (0.30 + 0.60 * w * w), side, 0.0)
+        }
+    }
+}
+
+/// One step of a sheet of ink over the face it is on. At an edge it goes round, or lets go.
+priv fn run_on(mut d: [f32], g: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], mut wa: [f32], mut wb: [f32], nx: u64, ny: u64, i: u64) {
+    let o = SPRAY + i * 8
+    let m = MODES + i * 5
+    let face = d[m].to_u64() - 1
+    let box = d[m + 1].to_u64()
+    let n = CR + box * 5
+    if face < 5 {
+        // Along with a box that moves.
+        d[o] += g[n] - d[m + 3]
+        d[o + 2] += g[n + 1] - d[m + 4]
+        d[m + 3] = g[n]
+        d[m + 4] = g[n + 1]
+        if face == 4 { d[o + 1] = g[n + 4] }
+    }
+    let vx = d[o + 3]
+    let vy = d[o + 4]
+    let vz = d[o + 5]
+    let x = d[o] + vx
+    let y = d[o + 1] + vy
+    let z = d[o + 2] + vz
+    let speed = std.f32.sqrt(vx * vx + vy * vy + vz * vz)
+    let side: f32 = if d[o + 7] > 0.0 { 0.0 } else { 1.0 }
+    let trail = d[m + 2]
+    let w = nx.to_f32()
+    let h = ny.to_f32()
+    if speed < 0.10 {
+        // It stops, and what it still carried gathers in a round end.
+        lay(g, mut u, mut v, mut a, mut b, q, mut wa, mut wb, nx, ny, face, box, x, y, z, trail * 1.1, if face == 5 { 0.16 } else { 0.45 }, 0.0, 0.0, side)
+        d[o + 6] = 0.0
+        return
+    }
+    if face == 5 || face == 4 {
+        if face == 5 || box < SLIDES { coat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, trail, 0.62, vx * 0.05, vz * 0.05, side, if face == 5 { 0.0 } else { box.to_f32() + 1.0 }) }
+    } else {
+        lay(g, mut u, mut v, mut a, mut b, q, mut wa, mut wb, nx, ny, face, box, x, y, z, trail, 0.42, vx * 0.12, vz * 0.12, side)
+    }
+    d[o] = x
+    d[o + 1] = y
+    d[o + 2] = z
+    d[o + 3] *= 0.80
+    d[o + 4] = if face == 4 || face == 5 { 0.0 } else { vy * 0.80 - 0.020 }
+    d[o + 5] *= 0.80
+    d[m + 2] = trail * 0.985
+    if face > 5 {
+        if y > WALL || x < 1.0 || z < 1.0 || x > w - 1.0 || z > h - 1.0 { d[o + 6] = 0.0 }
+    }
+    if face == 5 {
+        if x < 1.5 || z < 1.5 || x > w - 2.5 || z > h - 2.5 || inside(g, x, 0.5, z) < CRATES { d[o + 6] = 0.0 }
+        return
+    }
+    if y < 0.2 {
+        // Down to the floor, and out over it.
+        d[m] = 6.0
+        d[o + 1] = 0.0
+        d[o + 3] += faces(face, 0) * std.f32.abs(vy) * 0.7
+        d[o + 5] += faces(face, 2) * std.f32.abs(vy) * 0.7
+        d[o + 4] = 0.0
+        return
+    }
+    if face > 5 { return }
+    // The next face round, if this step went over an edge.
+    let next = NOWHERE
+    if face != 0 && face != 1 {
+        if x < g[n] { next = 0 }
+        if x > g[n + 2] { next = 1 }
+    }
+    if face != 2 && face != 3 {
+        if z < g[n + 1] { next = 2 }
+        if z > g[n + 3] { next = 3 }
+    }
+    if face != 4 && y > g[n + 4] { next = 4 }
+    if next == NOWHERE { return }
+    if dice(mut d) < (if face == 4 { 0.40 } else { 0.55 }) {
+        // Ink clings: it bends round the edge and runs on over the next side.
+        let fast = speed * 0.85
+        d[m] = next.to_f32() + 1.0
+        d[o + 3] = vx * (1.0 - std.f32.abs(faces(next, 0))) - faces(face, 0) * fast
+        d[o + 4] = vy * (1.0 - faces(next, 1)) - faces(face, 1) * fast
+        d[o + 5] = vz * (1.0 - std.f32.abs(faces(next, 2))) - faces(face, 2) * fast
+        d[o] = clamp(x, g[n], g[n + 2])
+        d[o + 1] = std.num.min(y, g[n + 4])
+        d[o + 2] = clamp(z, g[n + 1], g[n + 3])
+    } else {
+        // Or the edge throws it off as a drop.
+        d[m] = 0.0
+        d[o + 3] = vx * 0.95 + faces(face, 0) * 0.12
+        d[o + 4] = vy * 0.95 + 0.12
+        d[o + 5] = vz * 0.95 + faces(face, 2) * 0.12
+        d[o] = x + faces(next, 0) * 0.3
+        d[o + 2] = z + faces(next, 2) * 0.3
+    }
+}
+
+/// One step of every drop. A spot is laid where one lands, on the floor, a wall or a box; in standing ink it makes a small ring instead.
+pub fn spatter(mut d: [f32], g: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], mut wa: [f32], mut wb: [f32], nx: u64, ny: u64) {
+    let broke = g[BREAKS] - d[3]
+    if broke > 0.0 {
+        let n = std.num.min(broke, 14.0).to_u64()
+        for i in 0..n { scatter(mut d, g, nx.to_f32(), ny.to_f32(), BREAKS + 1 + (g[BREAKS].to_u64() - 1 - i) % 16 * 8) }
+    }
+    d[3] = g[BREAKS]
     let new = g[HITS] - d[0]
     if new > 0.0 {
         let n = std.num.min(new, 8.0).to_u64()
@@ -82,7 +277,20 @@ pub fn spatter(mut d: [f32], g: [f32], mut u: [f32], mut v: [f32], mut a: [f32],
     for i in 0..DROPS {
         let o = SPRAY + i * 8
         let r = d[o + 6]
+        if r > 0.0 && d[MODES + i * 5] > 0.5 {
+            run_on(mut d, g, mut u, mut v, mut a, mut b, q, mut wa, mut wb, nx, ny, i)
+            continue
+        }
         if r > 0.0 {
+            // A wall or a box in the way: a spot there, drawn out the way it came.
+            let hit = ahead_of(g, d[o], d[o + 1], d[o + 2], d[o + 3], d[o + 4], d[o + 5], 1.0, nx.to_f32(), ny.to_f32())
+            if hit.face != NOWHERE && hit.face != 5 {
+                let side: f32 = if d[o + 7] > 0.0 { 0.0 } else { 1.0 }
+                lay(g, mut u, mut v, mut a, mut b, q, mut wa, mut wb, nx, ny, hit.face, hit.box, hit.x, hit.y, hit.z, std.num.max(r * 2.3, 1.0), 0.7, 0.0, 0.0, side)
+                if hit.face != 4 { lay(g, mut u, mut v, mut a, mut b, q, mut wa, mut wb, nx, ny, hit.face, hit.box, hit.x + d[o + 3] * 0.8, hit.y + d[o + 4] * 0.8, hit.z + d[o + 5] * 0.8, std.num.max(r * 1.6, 0.9), 0.5, 0.0, 0.0, side) }
+                d[o + 6] = 0.0
+                continue
+            }
             let x = d[o] + d[o + 3]
             let y = d[o + 1] + d[o + 4]
             let z = d[o + 2] + d[o + 5]
@@ -98,6 +306,11 @@ pub fn spatter(mut d: [f32], g: [f32], mut u: [f32], mut v: [f32], mut a: [f32],
                     if y < r {
                         d[o + 6] = 0.0
                         let j = z.to_u64() * nx + x.to_u64()
+                        if r > 0.42 {
+                            // A big drop is a small splash.
+                            splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, r * 2.4, d[o + 3] * 0.2, d[o + 5] * 0.2, if d[o + 7] > 0.0 { 0.0 } else { 1.0 }, 0.60, 0.10, 0.0)
+                            continue
+                        }
                         if q[j] == 0.0 {
                             let h = a[j] + b[j]
                             if h > 0.5 {

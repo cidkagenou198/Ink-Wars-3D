@@ -1,7 +1,7 @@
 // Plays matches with a scripted, average player against the bots. node gen/fair.mjs file.wasm new|old
 import fs from 'fs';const [,,w,how]=process.argv,nx=208,ny=288,n=nx*ny,A=992*48;
 const WEAK=process.argv[5]==='weak',MATE=(how||'3,3,2').split(',').map(Number);let ms=0,st=0;
-const {instance}=await WebAssembly.instantiate(fs.readFileSync(w),{});const E=instance.exports;E.__wasm_call_ctors?.();const len={g:1900,s:16,inp:64,u:n,v:n,p:n,a:n,b:n,t:n,w:n,m:n,q:n,wa:A,wb:A},P={};for(const k in len)P[k]=[E.blood_alloc(len[k]*4,16)>>>0,len[k]];
+const {instance}=await WebAssembly.instantiate(fs.readFileSync(w),{});const E=instance.exports;E.__wasm_call_ctors?.();const len={g:2040,s:16,inp:64,u:n,v:n,p:n,a:n,b:n,t:n,w:n,m:n,q:n,wa:A,wb:A},P={};for(const k in len)P[k]=[E.blood_alloc(len[k]*4,16)>>>0,len[k]];
 const V=k=>new Float32Array(E.memory.buffer,...P[k]),args=s=>s.split(' ').flatMap(k=>P[k]);
 const only=process.argv[6];for(const lv of only?[+only]:[1,2,3]){let win=0,pop=0,out=0,sh=0,ALL=0,N=+(process.argv[4]||12);for(let m=0;m<N;m++){E.ink_new(...args('g s u v p a b m q wa wb'),nx,ny,120,1234+m*777,0);const g=V('g'),I=V('inp');let S=m*99+7;const R=()=>(S=(S*16807)%2147483647)/2147483647;
  for(let k=0;k<8;k++)g[16+k*40+28]=k===0?[0,3][m%2]:k>3&&lv<3?[0,3,4][(k+m)%3]:[0,1,3,4,0,5,2,3][(k*3+m)%8];let tx=104,tz=144,yaw=0,pitch=-.2,ey=0,see=0;

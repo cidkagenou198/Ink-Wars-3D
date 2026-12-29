@@ -1,0 +1,246 @@
+/// What a blob of ink does when it meets something: it breaks up.
+///
+/// The blob is a disc of small parcels that all fly on along the same way, and each parcel lands on whatever
+/// lies ahead of it. On the corner of a box some land on one side, some on the other, and the rest fly past.
+/// What has landed runs outwards as a thin sheet; what gets to an edge goes round it or leaves it as drops.
+namespace ink
+
+/// Breaks waiting to be thrown up by `spatter`: a counter, then sixteen rows of place, speed, size and shooter.
+pub const BREAKS: u64 = 1900
+/// Faces: 0 to 3 a box's sides at x0, x1, z0, z1; 4 its top; 5 the floor; 6 to 9 the walls at z 0, x end, z end, x 0.
+pub const NOWHERE: u64 = 10
+
+pub struct Hit {
+    t: f32
+    face: u64
+    box: u64
+    x: f32
+    y: f32
+    z: f32
+}
+
+/// The first thing on the way from a point, no further than `far` steps.
+pub fn ahead_of(g: [f32], x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, far: f32, nx: f32, ny: f32) -> Hit {
+    let best = far
+    let face = NOWHERE
+    let box: u64 = 0
+    if vy < -0.0001 {
+        let t = (0.0 - y) / vy
+        if t >= 0.0 && t < best {
+            best = t
+            face = 5
+        }
+    }
+    if vx < -0.0001 && (1.0 - x) / vx < best && x > 1.0 {
+        best = (1.0 - x) / vx
+        face = 9
+    }
+    if vx > 0.0001 && (nx - 1.0 - x) / vx < best && x < nx - 1.0 {
+        best = (nx - 1.0 - x) / vx
+        face = 7
+    }
+    if vz < -0.0001 && (1.0 - z) / vz < best && z > 1.0 {
+        best = (1.0 - z) / vz
+        face = 6
+    }
+    if vz > 0.0001 && (ny - 1.0 - z) / vz < best && z < ny - 1.0 {
+        best = (ny - 1.0 - z) / vz
+        face = 8
+    }
+    let c: u64 = 0
+    while c < CRATES {
+        let n = CR + c * 5
+        // In through the last of the three pairs of planes, out through the first.
+        let into: f32 = -1.0
+        let out = best
+        let side = NOWHERE
+        let miss = false
+        if std.f32.abs(vx) > 0.0001 {
+            let a = (g[n] - x) / vx
+            let b = (g[n + 2] - x) / vx
+            let lo = std.num.min(a, b)
+            if lo > into {
+                into = lo
+                side = if vx > 0.0 { 0 } else { 1 }
+            }
+            out = std.num.min(out, std.num.max(a, b))
+        } else { if x <= g[n] || x >= g[n + 2] { miss = true } }
+        if std.f32.abs(vz) > 0.0001 {
+            let a = (g[n + 1] - z) / vz
+            let b = (g[n + 3] - z) / vz
+            let lo = std.num.min(a, b)
+            if lo > into {
+                into = lo
+                side = if vz > 0.0 { 2 } else { 3 }
+            }
+            out = std.num.min(out, std.num.max(a, b))
+        } else { if z <= g[n + 1] || z >= g[n + 3] { miss = true } }
+        if std.f32.abs(vy) > 0.0001 {
+            let a = (g[n + 4] - y) / vy
+            let b = (-1.0 - y) / vy
+            let lo = std.num.min(a, b)
+            if lo > into && vy < 0.0 {
+                into = lo
+                side = 4
+            }
+            out = std.num.min(out, std.num.max(a, b))
+        } else { if y >= g[n + 4] { miss = true } }
+        if !miss && side != NOWHERE && into >= 0.0 && into < out && into < best {
+            best = into
+            face = side
+            box = c
+        }
+        c += 1
+    }
+    Hit { t: best, face, box, x: x + vx * best, y: y + vy * best, z: z + vz * best }
+}
+
+/// Lays a round patch of ink on a face. It ends where the face ends.
+pub fn lay(g: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], mut wa: [f32], mut wb: [f32], nx: u64, ny: u64,
+    face: u64, box: u64, x: f32, y: f32, z: f32, r: f32, much: f32, vx: f32, vz: f32, side: f32) {
+    if face >= NOWHERE { return }
+    if face == 5 {
+        splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, r, vx, vz, side, much, 0.12, 0.0)
+        return
+    }
+    if face == 4 {
+        if box < SLIDES { splat(mut u, mut v, mut a, mut b, q, nx, ny, x, z, r, 0.0, 0.0, side, much, 0.0, box.to_f32() + 1.0) }
+        return
+    }
+    if face > 5 {
+        if y > WALL { return }
+        if face == 6 { smear(mut wa, mut wb, 0, nx, 0, WALL, x, y, r, side, much) }
+        if face == 7 { smear(mut wa, mut wb, nx, ny, 0, WALL, z, y, r, side, much) }
+        if face == 8 { smear(mut wa, mut wb, nx + ny, nx, 0, WALL, x, y, r, side, much) }
+        if face == 9 { smear(mut wa, mut wb, 2 * nx + ny, ny, 0, WALL, z, y, r, side, much) }
+        return
+    }
+    let n = CR + box * 5
+    let at = column(g, box)
+    let sx = (g[n + 2] - g[n] + 0.1).to_u64()
+    let sz = (g[n + 3] - g[n + 1] + 0.1).to_u64()
+    let tall = g[n + 4]
+    if face == 0 { smear(mut wa, mut wb, at, sz, ROWS, tall, z - g[n + 1], y, r, side, much) }
+    if face == 1 { smear(mut wa, mut wb, at + sz, sz, ROWS, tall, z - g[n + 1], y, r, side, much) }
+    if face == 2 { smear(mut wa, mut wb, at + 2 * sz, sx, ROWS, tall, x - g[n], y, r, side, much) }
+    if face == 3 { smear(mut wa, mut wb, at + 2 * sz + sx, sx, ROWS, tall, x - g[n], y, r, side, much) }
+}
+
+/// A thin sheet running over the floor: it wets the ground to its own depth and never piles up.
+pub fn coat(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u64, ny: u64,
+    x: f32, z: f32, r: f32, deep: f32, vx: f32, vz: f32, side: f32, kind: f32) {
+    let x1 = clamp(x + r + 1.0, 1.0, nx.to_f32() - 2.0).to_u64()
+    let y1 = clamp(z + r + 1.0, 1.0, ny.to_f32() - 2.0).to_u64()
+    let y = clamp(z - r, 1.0, ny.to_f32() - 2.0).to_u64()
+    while y <= y1 {
+        let i0 = clamp(x - r, 1.0, nx.to_f32() - 2.0).to_u64()
+        while i0 <= x1 {
+            let i = y * nx + i0
+            let dx = i0.to_f32() - x
+            let dz = y.to_f32() - z
+            let d = (dx * dx + dz * dz) / (r * r)
+            if d < 1.0 && q[i] == kind {
+                let w = 1.0 - d * d
+                if kind == 0.0 {
+                    u[i] += vx * w
+                    v[i] += vz * w
+                }
+                if side < 0.5 {
+                    a[i] = std.num.max(a[i], deep * w)
+                    b[i] *= 1.0 - 0.85 * w
+                } else {
+                    b[i] = std.num.max(b[i], deep * w)
+                    a[i] *= 1.0 - 0.85 * w
+                }
+            }
+            i0 += 1
+        }
+        y += 1
+    }
+}
+
+/// Into how many parcels each gun's blob breaks: Amp, Riot, Bass, Pulse, Dual, Synth.
+const PARCELS: [f32; 6] = [6.0, 4.0, 26.0, 4.0, 8.0, 24.0]
+pub fn parcels(r: f32) -> u64 { PARCELS[maker(r)].to_u64() }
+
+/// Where parcel `i` of `n` sits in the blob, seen along the way it flies: right, up and the level part of right.
+pub fn parcel(i: u64, n: u64, r: f32, turn: f32, vx: f32, vy: f32, vz: f32) -> Hit {
+    let flat = std.f32.sqrt(vx * vx + vz * vz) + 0.0001
+    let l = std.f32.sqrt(flat * flat + vy * vy)
+    let rx = (0.0 - vz) / flat
+    let rz = vx / flat
+    let s = vy / l
+    let k = flat / l
+    let far = r * 1.15 * std.f32.sqrt((i.to_f32() + 0.5) / n.to_f32())
+    let w = turn * 6.2832 + i.to_f32() * 2.39996
+    let p = std.f32.cos(w) * far
+    let h = std.f32.sin(w) * far
+    Hit { t: 0.0, face: 0, box: 0, x: rx * p - vx / flat * s * h, y: k * h, z: rz * p - vz / flat * s * h }
+}
+
+/// The same turn for the same shot, on every machine and in both halves of the splash.
+pub fn turn_of(x: f32, z: f32) -> f32 {
+    let t = std.f32.abs(x * 3.17 + z * 5.71)
+    t - t.to_u64().to_f32()
+}
+
+/// Lets a blob meet what is ahead of it. Returns what most of it hit, or NOWHERE when it all goes past.
+pub fn shatter(mut g: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], mut wa: [f32], mut wb: [f32], nx: u64, ny: u64,
+    x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, r: f32, size: f32, who: f32, side: f32) -> Hit {
+    let n = parcels(r)
+    let turn = turn_of(x, z)
+    let l = std.f32.sqrt(vx * vx + vy * vy + vz * vz) + 0.0001
+    let far = 1.15 + (2.0 * r + 1.0) / l
+    // Up to six faces at once, each with the parcels that reached it.
+    let gf: [f32; 6] = [0.0; 6]
+    let gc: [f32; 6] = [0.0; 6]
+    let gx: [f32; 6] = [0.0; 6]
+    let gy: [f32; 6] = [0.0; 6]
+    let gz: [f32; 6] = [0.0; 6]
+    let used: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let p = parcel(i, n, r, turn, vx, vy, vz)
+        let h = ahead_of(g, x + p.x, std.num.max(y + p.y, 0.05), z + p.z, vx, vy, vz, far, nx.to_f32(), ny.to_f32())
+        if h.face != NOWHERE {
+            let key = (h.face * 20 + h.box).to_f32()
+            let j: u64 = 0
+            while j < used && gf[j] != key { j += 1 }
+            if j < 6 {
+                if j == used {
+                    gf[j] = key
+                    used += 1
+                }
+                gc[j] += 1.0
+                gx[j] += h.x
+                gy[j] += h.y
+                gz[j] += h.z
+            }
+        }
+        i += 1
+    }
+    let most: u64 = 0
+    let j: u64 = 0
+    while j < used {
+        let part = gc[j] / n.to_f32()
+        let key = gf[j].to_u64()
+        // The heart of the splash on this face, as big as the ink that came here.
+        lay(g, mut u, mut v, mut a, mut b, q, mut wa, mut wb, nx, ny, key / 20, key % 20, gx[j] / gc[j], gy[j] / gc[j], gz[j] / gc[j],
+            std.num.max(size * 0.80 * std.f32.sqrt(part), 1.2), if key / 20 == 5 { 0.60 } else { 1.0 }, vx * 0.2, vz * 0.2, side)
+        if gc[j] > gc[most] { most = j }
+        j += 1
+    }
+    if used == 0 { return Hit { t: far, face: NOWHERE, box: 0, x, y, z } }
+    let o = BREAKS + 1 + g[BREAKS].to_u64() % 16 * 8
+    g[o] = x
+    g[o + 1] = y
+    g[o + 2] = z
+    g[o + 3] = vx
+    g[o + 4] = vy
+    g[o + 5] = vz
+    g[o + 6] = r
+    g[o + 7] = who
+    g[BREAKS] += 1.0
+    let key = gf[most].to_u64()
+    Hit { t: gc[most] / n.to_f32(), face: key / 20, box: key % 20, x: gx[most] / gc[most], y: gy[most] / gc[most], z: gz[most] / gc[most] }
+}
