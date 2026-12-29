@@ -1,6 +1,6 @@
 /* ---- Sound. Blood works out every sample; this plays them from the right side and distance. ---- */
 let ac,loud=true,tunes=true,heard=Array(16).fill(0),wet=null,bus=null,tune=null,scratch=null,voices=0;const HZ=32000,jar=new Map;
-function wake(){try{if(!ac){ac=new AudioContext();bus=ac.createDynamicsCompressor();bus.threshold.value=-14;bus.ratio.value=5;bus.connect(ac.destination);const c=ac.createConvolver();c.normalize=true;c.buffer=clip(61,0,0);wet=ac.createGain();wet.gain.value=.22;wet.connect(c).connect(bus);
+function wake(){if(!E)return;try{if(!ac){ac=new AudioContext();bus=ac.createDynamicsCompressor();bus.threshold.value=-14;bus.ratio.value=5;bus.connect(ac.destination);const c=ac.createConvolver();c.normalize=true;c.buffer=clip(61,0,0);wet=ac.createGain();wet.gain.value=.22;wet.connect(c).connect(bus);
     // The sounds of a fight are made a few at a time, before they are needed.
     const L=[];for(let g=0;g<6;g++)for(let t=0;t<4;t++)L.push([0,g,t]);for(let k=0;k<6;k++)for(let t=0;t<3;t++)L.push([30,k,t]);for(let p=0;p<11;p++)L.push([10+p,gun,0]);for(const i of [40,41,42,43,44,45,48,49,52,53,54,55,56])L.push([i,0,0]);const go=()=>{for(let i=0;i<2&&L.length;i++)clip(...L.shift());if(L.length)setTimeout(go,16)};setTimeout(go,60)}ac.resume()}catch(e){console.warn(e)}}
 function clip(id,kind=0,take=0){const key=id*1000+kind*10+take;let b=jar.get(key);if(b)return b;const need=Math.ceil(HZ*(id===60?13.2:id===50||id===51?2.8:id===61?3:1.8));if(!scratch||scratch[1]<need)scratch=[E.blood_alloc(need*4,16)>>>0,need];
