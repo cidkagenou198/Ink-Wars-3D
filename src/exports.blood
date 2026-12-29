@@ -11,6 +11,22 @@ pub fn ink_step(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [f3
     step_match(mut g, mut s, inp, mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, q, mut wa, mut wb, nx, ny)
 }
 
+/// The drops thrown up by landing shots.
+@export("ink_splash")
+pub fn ink_splash(mut d: [f32], g: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u32, ny: u32) {
+    spatter(mut d, g, mut u, mut v, mut a, mut b, q, nx.to_u64(), ny.to_u64())
+}
+
+/// The flags: hang them, blow them about, and lay them out for drawing.
+@export("ink_hang")
+pub fn ink_hang(mut f: [f32]) { hang(mut f) }
+
+@export("ink_wave")
+pub fn ink_wave(mut f: [f32], mut g: [f32], mut d: [f32]) { wave(mut f, mut g, mut d) }
+
+@export("ink_flags")
+pub fn ink_flags(f: [f32], mut o: [f32]) { show_flags(f, mut o) }
+
 @export("ink_pop")
 pub fn ink_pop(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u32, ny: u32, who: u32, by: u32) {
     remote_pop(mut g, mut s, mut u, mut v, mut a, mut b, q, nx, ny, who, by)
@@ -138,6 +154,10 @@ pub fn root(flag: u32) -> u32 {
         let wo: [f32; 1] = [0.0]
         ink_new(mut g, mut s, mut u, mut v, mut p, mut a, mut b, mut m, mut q, mut wa, mut wb, 1, 1, 0.0, 1, 0)
         ink_step(mut g, mut s, inp, mut u, mut v, mut p, mut a, mut b, mut t, mut w, m, q, mut wa, mut wb, 1, 1)
+        ink_splash(mut wa, g, mut u, mut v, mut a, mut b, q, 1, 1)
+        ink_hang(mut wa)
+        ink_wave(mut wa, mut g, mut wb)
+        ink_flags(wa, mut wb)
         ink_pop(mut g, mut s, mut u, mut v, mut a, mut b, q, 1, 1, 9, 9)
         ink_shot(mut g, mut u, mut v, mut a, mut b, q, 1, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9)
         ink_pack(a, b, u, v, mut out, wa, wb, mut wo)

@@ -22,10 +22,13 @@ pub const PS: u64 = 40
 pub const SH: u64 = 336
 pub const SHOTS: u64 = 96
 pub const CR: u64 = 1104
-/// Eight boxes stand still, two are lifts, four slide.
+/// Four boxes stand still, two are lifts, four slide by the clock, and four are loose: ink and people push them.
 pub const CRATES: u64 = 14
-pub const LIFTS: u64 = 8
-pub const SLIDES: u64 = 10
+pub const LIFTS: u64 = 4
+pub const SLIDES: u64 = 6
+pub const LOOSE: u64 = 10
+/// The speed of each loose box, x and z.
+pub const PV: u64 = 1864
 pub const BL: u64 = 1176
 pub const BALLS: u64 = 3
 pub const CN: u64 = 1780
@@ -161,11 +164,6 @@ const MAP: [f32; 70] = [
     // A block at each end of the halfway line, to stand on.
     8.0, 134.0, 24.0, 154.0, 9.0,
     184.0, 134.0, 200.0, 154.0, 9.0,
-    // Four pillars round the middle.
-    56.0, 88.0, 70.0, 102.0, 13.0,
-    138.0, 88.0, 152.0, 102.0, 13.0,
-    56.0, 186.0, 70.0, 200.0, 13.0,
-    138.0, 186.0, 152.0, 200.0, 13.0,
     // Two lifts.
     97.0, 98.0, 111.0, 112.0, 9.0,
     97.0, 176.0, 111.0, 190.0, 9.0,
@@ -174,6 +172,11 @@ const MAP: [f32; 70] = [
     92.0, 211.0, 116.0, 221.0, 9.0,
     74.0, 132.0, 82.0, 156.0, 7.0,
     126.0, 132.0, 134.0, 156.0, 7.0,
+    // Four loose boxes round the middle.
+    56.0, 89.0, 68.0, 101.0, 9.0,
+    140.0, 89.0, 152.0, 101.0, 9.0,
+    56.0, 187.0, 68.0, 199.0, 9.0,
+    140.0, 187.0, 152.0, 199.0, 9.0,
 ]
 /// How the four sliding boxes travel: along x, along z, pace.
 const TRAVEL: [f32; 12] = [32.0, 0.0, 0.42, -32.0, 0.0, 0.42, 0.0, 22.0, 0.50, 0.0, -22.0, 0.50]
@@ -184,7 +187,7 @@ const POSTS: [f32; 12] = [30.0, 232.0, 0.3, 178.0, 232.0, 5.983, 178.0, 56.0, 3.
 /// Puts everything that moves where the clock says, and notes how far it went.
 priv fn travel(mut g: [f32], first: bool) {
     let t = g[7]
-    for i in LIFTS..CRATES {
+    for i in LIFTS..LOOSE {
         let c = CR + i * 5
         let dx: f32 = 0.0
         let dz: f32 = 0.0
@@ -220,6 +223,125 @@ priv fn travel(mut g: [f32], first: bool) {
     }
 }
 
+/// Ink that hits a loose box gives it its own push: heavy, fast blobs shove hard, a spray only nudges.
+priv fn knock(mut g: [f32], c: u64, vx: f32, vz: f32, r: f32) {
+    if c >= LOOSE && c < CRATES {
+        let k = PV + (c - LOOSE) * 2
+        g[k] = clamp(g[k] + vx * r * r * 0.034, -1.5, 1.5)
+        g[k + 1] = clamp(g[k + 1] + vz * r * r * 0.034, -1.5, 1.5)
+    }
+}
+
+/// Loose boxes: pushed by people and ink, slippery on wet floor, stopped by walls and by one another.
+priv fn slide(mut g: [f32], a: [f32], b: [f32], nx: u64, ny: u64) {
+    for i in LOOSE..CRATES {
+        let c = CR + i * 5
+        let e = PV + (i - LOOSE) * 2
+        let sx = MAP[i * 5 + 2] - MAP[i * 5]
+        let sz = MAP[i * 5 + 3] - MAP[i * 5 + 1]
+        let x = g[c]
+        let z = g[c + 1]
+        let vx = g[e]
+        let vz = g[e + 1]
+        // People lean on it: whoever walks at a side moves it slowly.
+        for k in 0..PEOPLE {
+            let o = PL + k * PS
+            if g[o + GONE] <= 0.0 && g[o + UP] < g[c + 4] - 1.3 {
+                let dx = clamp(g[o + X], x, x + sx) - g[o + X]
+                let dz = clamp(g[o + Z], z, z + sz) - g[o + Z]
+                let l = std.f32.sqrt(dx * dx + dz * dz)
+                if l > 0.01 && l < GIRTH + 0.5 {
+                    let along = (g[o + VX] * dx + g[o + VZ] * dz) / l
+                    let have = (vx * dx + vz * dz) / l
+                    if along > 0.12 && have < along * 0.55 {
+                        let more = (along * 0.55 - have) * 0.14
+                        vx += dx / l * more
+                        vz += dz / l * more
+                    }
+                }
+            }
+        }
+        // How much of its foot stands in ink.
+        let wet: f32 = 0.0
+        for t in 0..9u64 {
+            let px = clamp(x + sx * (0.1 + 0.4 * (t % 3).to_f32()), 1.0, nx.to_f32() - 2.0).to_u64()
+            let pz = clamp(z + sz * (0.1 + 0.4 * (t / 3).to_f32()), 1.0, ny.to_f32() - 2.0).to_u64()
+            if a[pz * nx + px] + b[pz * nx + px] > 0.3 { wet += 0.1111 }
+        }
+        let speed = std.f32.sqrt(vx * vx + vz * vz)
+        let keep = 0.90 + 0.062 * wet
+        // A little stick, so that it comes to rest.
+        let left = std.num.max(speed * keep - 0.0035, 0.0) / (speed + 0.000001)
+        vx *= left
+        vz *= left
+        x += vx
+        z += vz
+        for turn in 0..3u64 {
+            for j in 0..CRATES {
+                if j != i {
+                    let n = CR + j * 5
+                    let ax = std.num.min(x + sx - g[n], g[n + 2] - x)
+                    let az = std.num.min(z + sz - g[n + 1], g[n + 3] - z)
+                    if ax > 0.0 && az > 0.0 {
+                        let give: f32 = if j >= LOOSE { 0.5 } else { 0.0 }
+                        if ax < az {
+                            let q: f32 = if x + sx * 0.5 < (g[n] + g[n + 2]) * 0.5 { -1.0 } else { 1.0 }
+                            x += q * ax
+                            if vx * q < 0.0 {
+                                if give > 0.0 { g[PV + (j - LOOSE) * 2] += vx * give }
+                                vx *= -0.25
+                            }
+                        } else {
+                            let q: f32 = if z + sz * 0.5 < (g[n + 1] + g[n + 3]) * 0.5 { -1.0 } else { 1.0 }
+                            z += q * az
+                            if vz * q < 0.0 {
+                                if give > 0.0 { g[PV + (j - LOOSE) * 2 + 1] += vz * give }
+                                vz *= -0.25
+                            }
+                        }
+                    }
+                }
+            }
+            // Chrome balls and cannons are round.
+            for j in 0..BALLS + CANNONS {
+                let bx = if j < BALLS { g[BL + j * 3] } else { g[CN + (j - BALLS) * 8] }
+                let bz = if j < BALLS { g[BL + j * 3 + 1] } else { g[CN + (j - BALLS) * 8 + 1] }
+                let br = if j < BALLS { g[BL + j * 3 + 2] } else { 6.0 }
+                let dx = clamp(bx, x, x + sx) - bx
+                let dz = clamp(bz, z, z + sz) - bz
+                let l = std.f32.sqrt(dx * dx + dz * dz)
+                if l < br {
+                    let ux: f32 = if l > 0.01 { dx / l } else { if x + sx * 0.5 < bx { -1.0 } else { 1.0 } }
+                    let uz: f32 = if l > 0.01 { dz / l } else { 0.0 }
+                    x += ux * (br - l)
+                    z += uz * (br - l)
+                    let into = vx * ux + vz * uz
+                    if into < 0.0 {
+                        vx -= ux * into * 1.25
+                        vz -= uz * into * 1.25
+                    }
+                }
+            }
+            let hx = nx.to_f32() - 1.2 - sx
+            let hz = ny.to_f32() - 1.2 - sz
+            if x < 1.2 || x > hx { vx *= -0.3 }
+            if z < 1.2 || z > hz { vz *= -0.3 }
+            x = clamp(x, 1.2, hx)
+            z = clamp(z, 1.2, hz)
+        }
+        let o = MV + i * 3
+        g[o] = clamp(x - g[c], -1.6, 1.6)
+        g[o + 1] = clamp(z - g[c + 1], -1.6, 1.6)
+        g[o + 2] = 0.0
+        g[c] = x
+        g[c + 1] = z
+        g[c + 2] = x + sx
+        g[c + 3] = z + sz
+        g[e] = vx
+        g[e + 1] = vz
+    }
+}
+
 @overflow(wrap)
 priv fn rnd(mut s: [u32]) -> f32 {
     let x = s[0]
@@ -233,7 +355,7 @@ priv fn rnd(mut s: [u32]) -> f32 {
 @overflow(wrap)
 priv fn count(mut s: [u32], i: u64) { s[i] += 1 }
 
-priv fn clamp(x: f32, lo: f32, hi: f32) -> f32 { if x < lo { lo } else { if x > hi { hi } else { x } } }
+pub fn clamp(x: f32, lo: f32, hi: f32) -> f32 { if x < lo { lo } else { if x > hi { hi } else { x } } }
 
 priv fn team(k: u64) -> u64 { k / 4 }
 
@@ -300,10 +422,10 @@ priv fn smear(mut wa: [f32], mut wb: [f32], at: u64, len: u64, row: u64, tall: f
                 let w = 1.0 - d * d
                 let i = (row + j) * AW + at + x
                 if side < 0.5 {
-                    wa[i] = std.num.min(wa[i] + w, 1.5)
+                    wa[i] = std.num.min(wa[i] + w * 1.25, 2.2)
                     wb[i] *= 1.0 - 0.9 * w
                 } else {
-                    wb[i] = std.num.min(wb[i] + w, 1.5)
+                    wb[i] = std.num.min(wb[i] + w * 1.25, 2.2)
                     wa[i] *= 1.0 - 0.9 * w
                 }
             }
@@ -313,31 +435,121 @@ priv fn smear(mut wa: [f32], mut wb: [f32], at: u64, len: u64, row: u64, tall: f
     }
 }
 
-/// Wet paint runs down the walls, faster in some columns, so it forms drips.
+/// How easily each column of a wall lets ink run: smooth bumps a hand apart, so it gathers into fingers.
+@inline
+priv fn slip(x: u64) -> f32 {
+    // Two waves of different length, made of plain parabolas: cheap, and never the same twice along a wall.
+    let p = x.to_f32() * 0.1321
+    let q = x.to_f32() * 0.0571 + 0.3
+    let s = p - p.to_u64().to_f32()
+    let t = q - q.to_u64().to_f32()
+    let k = 2.4 * s * (1.0 - s) + 1.6 * t * (1.0 - t)
+    0.10 + 0.90 * k * k
+}
+
+/// Wet paint runs down the walls the way a thin film does: its flow grows with the cube of its thickness,
+/// so thick ink overtakes thin ink, heads up into a bead and leaves a streak behind.
+/// What reaches the foot of the wall is left there for `pool`.
 @overflow(wrap)
-priv fn drip(mut wa: [f32], mut wb: [f32]) {
+priv fn drip(mut wa: [f32], mut wb: [f32], mut foot: [f32]) {
     let row: u64 = 0
     while row < 48 {
-        for j in 1..ROWS {
+        for x in 0..AW { foot[row / ROWS * AW + x] = 0.0 }
+        for j in 0..ROWS {
             let at = (row + j) * AW
             for x in 0..AW {
                 let i = at + x
                 let h = wa[i] + wb[i]
-                if h > 0.62 {
-                    let speed: f32 = 0.05 + ((x * 2654435761) >> 7 & 255).to_f32() * 0.0016
-                    let f = (h - 0.62) * speed / h
-                    let below = i - AW
+                // Surface tension rounds the beads: wet neighbours level out a little, and nothing is lost.
+                if x + 1 < AW && h > 0.45 {
+                    let r = wa[i + 1] + wb[i + 1]
+                    if r > 0.45 {
+                        let ma = (wa[i] - wa[i + 1]) * 0.010
+                        let mb = (wb[i] - wb[i + 1]) * 0.010
+                        wa[i] -= ma
+                        wb[i] -= mb
+                        wa[i + 1] += ma
+                        wb[i + 1] += mb
+                    }
+                }
+                if h > 0.56 {
+                    // Where ink does not run easily it also sticks sooner, which leaves a ragged hem with a few long drips.
+                    let ease = slip(x)
+                    let over = std.num.max(h - 0.50 - 0.34 * (1.0 - ease), 0.0)
+                    let q = std.num.min(0.7 * h * h * over * ease, over * 0.5)
+                    // Ink that has set stays as it is.
+                    if q < 0.0004 { continue }
+                    let f = q / h
                     let da = wa[i] * f
                     let db = wb[i] * f
                     wa[i] -= da
                     wb[i] -= db
-                    if da > db { wb[below] *= 0.93 } else { wa[below] *= 0.93 }
-                    wa[below] += da
-                    wb[below] += db
+                    if j == 0 {
+                        foot[row / ROWS * AW + x] = if da > db { q * 0.30 } else { q * -0.30 }
+                    } else {
+                        let below = i - AW
+                        if da > db { wb[below] *= 0.90 } else { wa[below] *= 0.90 }
+                        wa[below] += da
+                        wb[below] += db
+                    }
                 }
             }
         }
         row += ROWS
+    }
+}
+
+/// Ink that ran down to the foot of a wall or a box spreads out on the floor there.
+@overflow(wrap)
+priv fn puddle(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u64, ny: u64, x: f32, z: f32, dx: f32, dz: f32, much: f32) {
+    let ix = clamp(x, 1.0, nx.to_f32() - 2.0).to_u64()
+    let iz = clamp(z, 1.0, ny.to_f32() - 2.0).to_u64()
+    let i = iz * nx + ix
+    if q[i] != 0.0 { return }
+    if much > 0.0 {
+        a[i] = std.num.min(a[i] + much, 2.0)
+        b[i] *= 0.9
+    } else {
+        b[i] = std.num.min(b[i] - much, 2.0)
+        a[i] *= 0.9
+    }
+    u[i] += dx * 0.035
+    v[i] += dz * 0.035
+}
+
+@overflow(wrap)
+priv fn pool(g: [f32], foot: [f32], mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], q: [f32], nx: u64, ny: u64) {
+    let w = nx.to_f32()
+    let h = ny.to_f32()
+    for x in 0..2 * (nx + ny) {
+        let k = foot[x]
+        if k != 0.0 {
+            if x < nx { puddle(mut u, mut v, mut a, mut b, q, nx, ny, x.to_f32(), 1.0, 0.0, 1.0, k) } else {
+                if x < nx + ny { puddle(mut u, mut v, mut a, mut b, q, nx, ny, w - 2.0, (x - nx).to_f32(), -1.0, 0.0, k) } else {
+                    if x < 2 * nx + ny { puddle(mut u, mut v, mut a, mut b, q, nx, ny, (x - nx - ny).to_f32(), h - 2.0, 0.0, -1.0, k) } else {
+                        puddle(mut u, mut v, mut a, mut b, q, nx, ny, 1.0, (x - 2 * nx - ny).to_f32(), 1.0, 0.0, k)
+                    }
+                }
+            }
+        }
+    }
+    for c in 0..CRATES {
+        let n = CR + c * 5
+        let at = AW + column(g, c)
+        let sx = (g[n + 2] - g[n] + 0.1).to_u64()
+        let sz = (g[n + 3] - g[n + 1] + 0.1).to_u64()
+        for i in 0..2 * (sx + sz) {
+            let k = foot[at + i]
+            if k != 0.0 {
+                if i < sz { puddle(mut u, mut v, mut a, mut b, q, nx, ny, g[n] - 1.0, g[n + 1] + i.to_f32(), -1.0, 0.0, k) } else {
+                    if i < 2 * sz { puddle(mut u, mut v, mut a, mut b, q, nx, ny, g[n + 2] + 0.5, g[n + 1] + (i - sz).to_f32(), 1.0, 0.0, k) } else {
+                        if i < 2 * sz + sx { puddle(mut u, mut v, mut a, mut b, q, nx, ny, g[n] + (i - 2 * sz).to_f32(), g[n + 1] - 1.0, 0.0, -1.0, k) } else {
+                            puddle(mut u, mut v, mut a, mut b, q, nx, ny, g[n] + (i - 2 * sz - sx).to_f32(), g[n + 3] + 0.5, 0.0, 1.0, k)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -403,7 +615,7 @@ priv fn spawn(mut g: [f32], k: u64, nx: u64, ny: u64) {
 }
 
 /// First atlas column of a crate's sides. They follow each other: x0, x1, z0, z1.
-priv fn column(g: [f32], n: u64) -> u64 {
+pub fn column(g: [f32], n: u64) -> u64 {
     let at: u64 = 0
     let i: u64 = 0
     while i < n {
@@ -415,7 +627,7 @@ priv fn column(g: [f32], n: u64) -> u64 {
 }
 
 /// The crate holding a point, or CRATES when the point is free.
-priv fn inside(g: [f32], x: f32, y: f32, z: f32) -> u64 {
+pub fn inside(g: [f32], x: f32, y: f32, z: f32) -> u64 {
     let i: u64 = 0
     while i < CRATES {
         let c = CR + i * 5
@@ -724,6 +936,15 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
     }
     g[7] = if g[0] < 3600.0 { g[0] } else { g[7] + 1.0 / 60.0 }
     travel(mut g, false)
+    slide(mut g, a, b, nx, ny)
+    // A sliding box ploughs the ink in front of it.
+    for i in LOOSE..CRATES {
+        let c = CR + i * 5
+        let e = PV + (i - LOOSE) * 2
+        if g[e] * g[e] + g[e + 1] * g[e + 1] > 0.0009 {
+            splat(mut u, mut v, mut a, mut b, q, nx, ny, (g[c] + g[c + 2]) * 0.5, (g[c + 1] + g[c + 3]) * 0.5, 8.5, g[e] * 0.10, g[e + 1] * 0.10, 0.0, 0.0, 0.01, 0.0)
+        }
+    }
     // Balls push the ink they roll through.
     for i in 1..BALLS { splat(mut u, mut v, mut a, mut b, q, nx, ny, g[BL + i * 3], g[BL + i * 3 + 1], g[BL + i * 3 + 2] + 1.5, 0.0, g[MV + 43 + i * 2] * 0.08, 0.0, 0.0, 0.01, 0.0) }
     // Who is on which cannon; it points where they look.
@@ -1057,7 +1278,11 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
 
     g[3] += 1.0
     let tick = g[3].to_u64()
-    if tick % 3 == 0 { drip(mut wa, mut wb) }
+    if tick % 3 == 0 {
+        let foot: [f32; 1984] = [0.0; 1984]
+        drip(mut wa, mut wb, mut foot)
+        pool(g, foot, mut u, mut v, mut a, mut b, q, nx, ny)
+    }
     if tick % 6 == 0 { tally(mut g, a, b, q) }
     if tick % 60 == 0 && live { tide(mut g) }
 }
@@ -1162,6 +1387,7 @@ priv fn fly(mut g: [f32], mut s: [u32], mut u: [f32], mut v: [f32], mut a: [f32]
     let c = inside(g, x, y, z)
     if c < CRATES {
         g[o + 6] = 0.0
+        knock(mut g, c, g[o + 3], g[o + 5], r)
         count(mut s, 2)
         heard(mut g, ox, oy, oz, r, blue)
         if made == BASS { burst_open(mut g, mut s, ox, std.num.max(oy, 0.5), oz, 0.0 - g[o + 3], 0.0 - g[o + 5], from.to_f32(), r > 4.6) }

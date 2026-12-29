@@ -1,0 +1,243 @@
+/// Flags: real cloth on four poles by the bases. Wind lifts them; ink hits them, soaks in, makes them heavy,
+/// creeps down through the weave and drips from the hem.
+///
+/// `f` holds FLAGS cloths of WIDE by TALL knots, eight numbers each: place, last place, orange ink, blue ink.
+/// Then the clock and the dice.
+namespace ink
+
+pub const FLAGS: u64 = 4
+pub const WIDE: u64 = 14
+pub const TALL: u64 = 9
+const KNOTS: u64 = 126
+const LINK: f32 = 1.15
+const CLOCK: u64 = 4032
+
+/// The poles: x, z, and how high the cloth hangs at the top.
+const POLE: [f32; 12] = [83.0, 237.0, 31.0, 125.0, 237.0, 31.0, 83.0, 51.0, 31.0, 125.0, 51.0, 31.0]
+
+pub fn hang(mut f: [f32]) {
+    for n in 0..FLAGS {
+        for k in 0..KNOTS {
+            let o = (n * KNOTS + k) * 8
+            let x = POLE[n * 3] + (k % WIDE).to_f32() * LINK
+            let y = POLE[n * 3 + 2] - (k / WIDE).to_f32() * LINK
+            f[o] = x
+            f[o + 1] = y
+            f[o + 2] = POLE[n * 3 + 1]
+            f[o + 3] = x
+            f[o + 4] = y
+            f[o + 5] = POLE[n * 3 + 1]
+            f[o + 6] = 0.0
+            f[o + 7] = 0.0
+        }
+    }
+    f[CLOCK] = 0.0
+    f[CLOCK + 1] = 17.0
+}
+
+@inline
+priv fn pull_in(mut f: [f32], a: u64, b: u64, far: f32, ka: f32, kb: f32) {
+    let dx = f[b] - f[a]
+    let dy = f[b + 1] - f[a + 1]
+    let dz = f[b + 2] - f[a + 2]
+    let l = std.f32.sqrt(dx * dx + dy * dy + dz * dz) + 0.0001
+    let k = (l - far) / l / (ka + kb + 0.0001)
+    f[a] += dx * k * ka
+    f[a + 1] += dy * k * ka
+    f[a + 2] += dz * k * ka
+    f[b] -= dx * k * kb
+    f[b + 1] -= dy * k * kb
+    f[b + 2] -= dz * k * kb
+}
+
+/// One sixtieth of a second for all flags. `d` is the spray: wet hems let go of drops there.
+pub fn wave(mut f: [f32], mut g: [f32], mut d: [f32]) {
+    f[CLOCK] += 1.0 / 60.0
+    let t = f[CLOCK]
+    let gust = 0.62 + 0.30 * std.f32.sin(t * 0.61) + 0.22 * std.f32.sin(t * 1.37 + 1.0)
+    let turn = 0.5 * std.f32.sin(t * 0.17)
+    let wx = std.f32.cos(turn) * gust
+    let wz = std.f32.sin(turn) * gust
+    for n in 0..FLAGS {
+        let base = n * KNOTS * 8
+        // Shots that meet the cloth stop there: they push it and soak in.
+        for i in 0..SHOTS {
+            let o = SH + i * 8
+            let r = g[o + 6]
+            if r > 0.0 {
+                let px = POLE[n * 3]
+                let pz = POLE[n * 3 + 1]
+                if (g[o] - px) * (g[o] - px) + (g[o + 2] - pz) * (g[o + 2] - pz) < 400.0 && g[o + 1] > 8.0 && g[o + 1] < 36.0 {
+                    let hit = false
+                    let wide = r * 1.5 + 1.3
+                    for k in 0..KNOTS {
+                        let e = base + k * 8
+                        // The shot moves far in one step: look along its way.
+                        let best: f32 = 1000.0
+                        for m in 0..3u64 {
+                            let w = m.to_f32() * 0.4
+                            let dx = f[e] - g[o] - g[o + 3] * w
+                            let dy = f[e + 1] - g[o + 1] - g[o + 4] * w
+                            let dz = f[e + 2] - g[o + 2] - g[o + 5] * w
+                            best = std.num.min(best, dx * dx + dy * dy + dz * dz)
+                        }
+                        if best < wide * wide {
+                            hit = true
+                            let w = 1.0 - best / (wide * wide)
+                            let blow = w * std.num.min(r, 2.5) * 0.30
+                            f[e + 3] -= g[o + 3] * blow
+                            f[e + 4] -= g[o + 4] * blow
+                            f[e + 5] -= g[o + 5] * blow
+                            let much = w * (0.5 + r * 0.5)
+                            if g[o + 7] < 3.5 {
+                                f[e + 6] = std.num.min(f[e + 6] + much, 1.6)
+                                f[e + 7] *= 1.0 - 0.7 * w
+                            } else {
+                                f[e + 7] = std.num.min(f[e + 7] + much, 1.6)
+                                f[e + 6] *= 1.0 - 0.7 * w
+                            }
+                        }
+                    }
+                    if hit { g[o + 6] = 0.0 }
+                }
+            }
+        }
+        for k in 0..KNOTS {
+            let e = base + k * 8
+            let col = k % WIDE
+            let row = k / WIDE
+            let wet = f[e + 6] + f[e + 7]
+            if col > 0 {
+                // Which way the cloth faces here, for the wind to press on.
+                let l = e - 8
+                let r = if col + 1 < WIDE { e + 8 } else { e }
+                let u = if row > 0 { e - WIDE * 8 } else { e }
+                let w = if row + 1 < TALL { e + WIDE * 8 } else { e }
+                let ax = f[r] - f[l]
+                let ay = f[r + 1] - f[l + 1]
+                let az = f[r + 2] - f[l + 2]
+                let bx = f[w] - f[u]
+                let by = f[w + 1] - f[u + 1]
+                let bz = f[w + 2] - f[u + 2]
+                let mx = ay * bz - az * by
+                let my = az * bx - ax * bz
+                let mz = ax * by - ay * bx
+                let ml = std.f32.sqrt(mx * mx + my * my + mz * mz) + 0.001
+                let vx = f[e] - f[e + 3]
+                let vy = f[e + 1] - f[e + 4]
+                let vz = f[e + 2] - f[e + 5]
+                // Eddies run along it, so it ripples and never lies flat.
+                let flap = std.f32.sin(t * 9.0 - col.to_f32() * 0.75 + row.to_f32() * 0.35 + n.to_f32() * 1.9) * 0.75 * gust
+                let press = ((wx * 1.3 - vx * 5.0) * mx + (0.0 - vy * 5.0) * my + (wz * 1.3 + flap - vz * 5.0) * mz) / ml
+                // Soaked cloth weighs up to four times as much, so the same wind moves it less.
+                let light = 1.0 / (1.0 + 2.2 * wet)
+                let push = press * 0.030 * light / ml
+                let fx = mx * push + wx * 0.016 * light
+                let fy = my * push - 0.0125
+                let fz = mz * push + wz * 0.016 * light
+                let keep = 0.985 - 0.012 * wet
+                f[e + 3] = f[e]
+                f[e + 4] = f[e + 1]
+                f[e + 5] = f[e + 2]
+                f[e] += vx * keep + fx
+                f[e + 1] += vy * keep + fy
+                f[e + 2] += vz * keep + fz
+            }
+            // Ink creeps down through the weave, and dries very slowly.
+            for c in 6..8u64 {
+                let h = f[e + c]
+                if h > 0.0 {
+                    let q = std.num.max(h - 0.35, 0.0) * 0.012
+                    f[e + c] = (h - q) * 0.99994
+                    if row + 1 < TALL { f[e + WIDE * 8 + c] = std.num.min(f[e + WIDE * 8 + c] + q, 1.6) }
+                }
+            }
+            if row + 1 == TALL && wet > 0.45 {
+                f[CLOCK + 1] = (f[CLOCK + 1] * 75.0 + 74.0) % 65537.0
+                if f[CLOCK + 1] / 65537.0 < (wet - 0.40) * 0.022 {
+                    let p = SPRAY + d[1].to_u64() % DROPS * 8
+                    d[1] = (d[1] + 1.0) % DROPS.to_f32()
+                    d[p] = f[e]
+                    d[p + 1] = f[e + 1] - 0.3
+                    d[p + 2] = f[e + 2]
+                    d[p + 3] = (f[e] - f[e + 3]) * 0.5
+                    d[p + 4] = 0.0
+                    d[p + 5] = (f[e + 2] - f[e + 5]) * 0.5
+                    d[p + 6] = 0.26
+                    d[p + 7] = if f[e + 6] > f[e + 7] { 1.0 } else { -1.0 }
+                }
+            }
+        }
+        for turns in 0..5u64 {
+            for k in 0..KNOTS {
+                let e = base + k * 8
+                let col = k % WIDE
+                let row = k / WIDE
+                let ka: f32 = if col == 0 { 0.0 } else { 1.0 }
+                if col + 1 < WIDE { pull_in(mut f, e, e + 8, LINK, ka, 1.0) }
+                if row + 1 < TALL && col > 0 { pull_in(mut f, e, e + WIDE * 8, LINK, ka, 1.0) }
+                if col + 1 < WIDE && row + 1 < TALL { pull_in(mut f, e, e + WIDE * 8 + 8, LINK * 1.4142, ka, 1.0) }
+            }
+        }
+    }
+}
+
+/// For drawing: ten numbers a knot, place, normal, orange, blue, and where on the flag.
+pub fn show_flags(f: [f32], mut o: [f32]) {
+    for k in 0..FLAGS * KNOTS {
+        let e = k * 8
+        let c = k % KNOTS % WIDE
+        let r = k % KNOTS / WIDE
+        let l = if c > 0 { e - 8 } else { e }
+        let n = if c + 1 < WIDE { e + 8 } else { e }
+        let u = if r > 0 { e - WIDE * 8 } else { e }
+        let w = if r + 1 < TALL { e + WIDE * 8 } else { e }
+        let ax = f[n] - f[l]
+        let ay = f[n + 1] - f[l + 1]
+        let az = f[n + 2] - f[l + 2]
+        let bx = f[w] - f[u]
+        let by = f[w + 1] - f[u + 1]
+        let bz = f[w + 2] - f[u + 2]
+        let x = ay * bz - az * by
+        let y = az * bx - ax * bz
+        let z = ax * by - ay * bx
+        let q = std.f32.sqrt(x * x + y * y + z * z) + 0.0001
+        let p = k * 10
+        o[p] = f[e]
+        o[p + 1] = f[e + 1]
+        o[p + 2] = f[e + 2]
+        o[p + 3] = x / q
+        o[p + 4] = y / q
+        o[p + 5] = z / q
+        o[p + 6] = f[e + 6]
+        o[p + 7] = f[e + 7]
+        o[p + 8] = c.to_f32() / 13.0
+        o[p + 9] = r.to_f32() / 8.0
+    }
+}
+
+test "wet flags hang lower than dry ones and nothing tears" {
+    let f = Vec.filled<f32>(4040, 0.0)
+    let g = Vec.filled<f32>(1900, 0.0)
+    let d = Vec.filled<f32>(1800, 0.0)
+    hang(mut f)
+    for i in 0..900u64 {
+        // The second flag stays soaked.
+        for k in 0..KNOTS { f[(KNOTS + k) * 8 + 6] = 1.5 }
+        wave(mut f, mut g, mut d)
+    }
+    let dry: f32 = 0.0
+    let wet: f32 = 0.0
+    for i in 0..300u64 {
+        for k in 0..KNOTS { f[(KNOTS + k) * 8 + 6] = 1.5 }
+        wave(mut f, mut g, mut d)
+        dry += f[13 * 8 + 1]
+        wet += f[(KNOTS + 13) * 8 + 1]
+    }
+    assert wet < dry - 300.0
+    for k in 0..FLAGS * KNOTS {
+        let a = k * 8
+        assert f[a + 1] > 0.0
+        if k % KNOTS % WIDE + 1 < WIDE { assert std.f32.abs(f[a] - f[a + 8]) < 2.0 }
+    }
+}
