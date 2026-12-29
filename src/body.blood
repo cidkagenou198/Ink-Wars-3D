@@ -166,6 +166,29 @@ priv fn bend(mut a: [f32], b: u64, x: f32, y: f32, z: f32) {
     a[b * 3 + 2] = z
 }
 
+/// One walking and one running step, measured from the Blender animation: thigh, knee, foot.
+/// Each is a middle, then how much of the cosine and sine of once, twice and three times the phase.
+const STEP: [f32; 42] = [
+    -0.337, 0.000, -0.375, -0.013, -0.138, -0.050, -0.073,
+    0.662, 0.158, -0.126, 0.123, -0.027, 0.144, 0.044,
+    -0.236, 0.021, 0.246, -0.038, -0.039, -0.072, -0.015,
+    -0.451, 0.000, -0.639, -0.157, -0.130, -0.012, -0.049,
+    1.099, 0.331, -0.023, 0.438, 0.006, 0.023, 0.055,
+    -0.247, 0.111, 0.024, -0.286, -0.060, 0.023, 0.049,
+]
+/// Joint `j` (0 thigh, 1 knee, 2 foot) at phase `p`, between a walk at 0 and a run at 1.
+priv fn step(j: u64, p: f32, fast: f32) -> f32 {
+    let sum: f32 = 0.0
+    let h: u64 = 0
+    while h < 7 {
+        let way = STEP[j * 7 + h] * (1.0 - fast) + STEP[21 + j * 7 + h] * fast
+        let q = ((h + 1) / 2).to_f32() * p
+        sum += way * (if h == 0 { 1.0 } else { if h % 2 == 1 { std.f32.cos(q) } else { std.f32.sin(q) } })
+        h += 1
+    }
+    sum
+}
+
 /// The angles of every bone below the wrists' reach. The arms are placed later, onto the gun.
 priv fn stance(s: [f32], w: [f32], mut a: [f32]) {
     let i: u64 = 0
@@ -179,6 +202,8 @@ priv fn stance(s: [f32], w: [f32], mut a: [f32]) {
     let live = 1.0 - die
     let r = below(s[S_RUN], 1.0) * live * (1.0 - s[S_AIR] * 0.8)
     let still = above(1.0 - s[S_RUN] * 2.0, 0.0) * (1.0 - s[S_AIR])
+    let go = (1.0 - above(1.0 - s[S_RUN] * 2.0, 0.0)) * live * (1.0 - s[S_AIR])
+    let fast = below(above((s[S_RUN] - 0.40) / 0.45, 0.0), 1.0)
     let sn = std.f32.sin(s[S_PHASE])
     let two = std.f32.cos(s[S_PHASE] * 2.0)
     let breath = std.f32.sin(t * 1.7)
@@ -190,8 +215,8 @@ priv fn stance(s: [f32], w: [f32], mut a: [f32]) {
     bend(mut a, 0, lean - 1.42 * die, hips - side_on * 0.35 + 0.10 * sn * r, 0.05 * std.f32.cos(s[S_PHASE]) * r)
     let back = (0.0 - hips - side_on * 0.65 - 0.13 * sn * r) / 3.0
     let hurt = s[S_HURT] * live
-    bend(mut a, 1, 0.03 * r + 0.10 * land - up * 0.14 - 0.10 * hurt, back, 0.0 - 0.02 * std.f32.cos(s[S_PHASE]) * r)
-    bend(mut a, 2, 0.012 * breath + 0.05 * r - up * 0.17 - 0.08 * hurt, back, 0.05 * hurt)
+    bend(mut a, 1, 0.05 * r + 0.15 * land - up * 0.14 - 0.10 * hurt, back, 0.0 - 0.02 * std.f32.cos(s[S_PHASE]) * r)
+    bend(mut a, 2, 0.012 * breath + 0.07 * r + 0.10 * land - up * 0.17 - 0.08 * hurt, back, 0.05 * hurt)
     bend(mut a, 3, 0.010 * breath + 0.02 * two * r - up * 0.17 + 0.05 * s[S_KICK] * -1.0, back, 0.0)
     bend(mut a, 4, 0.0 - lean * 0.45 - up * 0.16 + 0.15 * hurt, side_on * 0.45 - 0.02 * sn * r, 0.0)
     bend(mut a, 5, 0.0 - lean * 0.45 - up * 0.26 + 0.20 * hurt + 0.35 * die, side_on * 0.52 + 0.05 * std.f32.sin(t * 0.6) * still, 0.0 - 0.07 * side_on)
@@ -199,8 +224,7 @@ priv fn stance(s: [f32], w: [f32], mut a: [f32]) {
     while k < 2 {
         let q: f32 = if k == 0 { 1.0 } else { -1.0 }
         let p = if k == 0 { s[S_PHASE] } else { s[S_PHASE] + 3.14159265 }
-        let f = std.f32.sin(p)
-        let arm = 6 + k * 4
+                let arm = 6 + k * 4
         let leg = 14 + k * 4
         bend(mut a, arm, 0.0, 0.0, q * 0.012 * breath)
         bend(mut a, arm + 1, 0.0 - 0.5 * die, 0.0, q * 0.55 * die)
@@ -209,12 +233,14 @@ priv fn stance(s: [f32], w: [f32], mut a: [f32]) {
         let fall = below(above(0.0 - w[W_VUP], 0.0), 1.0)
         let crouch = land * 0.85
         // One foot ahead of the other when standing, knees soft.
-        let thigh = 0.0 - 0.80 * f * r + (if k == 0 { -0.20 } else { 0.13 }) * still * live - (if k == 0 { 0.85 } else { 0.35 }) * air * (1.0 - 0.45 * fall) - crouch - 0.25 * die * (if k == 0 { 1.4 } else { 0.5 })
-        let knee = (0.16 + 1.20 * above(std.f32.cos(p - 0.35), 0.0)) * r + 0.17 * still * live + (if k == 0 { 1.15 } else { 0.95 }) * air * (1.0 - 0.45 * fall) + crouch * 1.7 + 0.5 * die * (if k == 0 { 1.4 } else { 0.5 })
+        // In the air one knee comes up and the other leg trails straight with the toes down; falling, both reach for the floor.
+        let thigh = step(0, p, fast) * go + (if k == 0 { -0.20 } else { 0.13 }) * still * live + (if k == 0 { -0.42 } else { -0.30 - 0.12 * fall }) * air - crouch * (if k == 0 { 0.86 } else { 1.22 }) - 0.25 * die * (if k == 0 { 1.4 } else { 0.5 })
+        let knee = step(1, p, fast) * go + 0.17 * still * live + (if k == 0 { 1.42 - 0.62 * fall } else { 0.06 + 0.50 * fall }) * air + crouch * 1.75 + 0.5 * die * (if k == 0 { 1.4 } else { 0.5 })
         let push = above(0.0 - std.f32.sin(p + 0.35), 0.0)
         bend(mut a, leg, thigh, 0.0, q * (0.075 * still + 0.05 * air + 0.16 * die))
-        bend(mut a, leg + 1, knee, 0.0, 0.0)
-        bend(mut a, leg + 2, 0.0 - (thigh + knee) * 0.80 * live - lean * 0.6 + 0.65 * push * push * r + 0.45 * air, 0.0, 0.0 - q * 0.06 * still)
+        bend(mut a, leg + 1, above(knee, 0.0), 0.0, 0.0)
+        let level = 0.0 - (thigh + knee) * 0.80 - lean * 0.6
+        bend(mut a, leg + 2, (step(2, p, fast) * go + level * (1.0 - below(go + air, 1.0)) + (if k == 0 { -0.58 } else { 0.46 - 0.60 * fall }) * air) * live, 0.0, 0.0 - q * 0.06 * still)
         bend(mut a, leg + 3, 0.0 - 0.45 * push * push * r, 0.0, 0.0)
         k += 1
     }
