@@ -11,17 +11,17 @@ const room=a=>{const n=typeof a==='number'?a:a.length,p=E.blood_alloc(n*4,16)>>>
 const RIGN=144,at4=(o,k)=>new Float32Array([o[k],o[k+4],o[k+8],0,o[k+1],o[k+5],o[k+9],0,o[k+2],o[k+6],o[k+10],0,o[k+3],o[k+7],o[k+11],1]);
 // One body: its own bones, cloth and ink, for one of the two characters.
 function mkBody(id){const F=FOLK[id],n=F.nodes,B={id,F,on:false,cd:0,seed:Math.random()*9,sun:1,P:{}};
-  for(const [k,c] of [['s',21],['w',17],['a',126],['m',504],['o',RIGN],['p',n*3],['q',n*3],['t0',n*3],['t1',n*3],['tn',n*3],['d0',n*3],['d1',n*3],['out',F.soft*3],['ink',64]])B.P[k]=room(c);
+  for(const [k,c] of [['s',21],['w',20],['c',14],['a',126],['m',Math.max(504,F.parent.length*12)],['o',RIGN],['p',n*3],['q',n*3],['t0',n*3],['t1',n*3],['tn',n*3],['d0',n*3],['d1',n*3],['out',F.soft*3],['ink',64]])B.P[k]=room(c);
   B.v=k=>new Float32Array(E.memory.buffer,B.P[k][0],B.P[k][1]);B.g=k=>k.split(' ').flatMap(x=>B.P[x]||F.P[x]);B.gl=new Map;return B}
 // w: what the match says this moment (see W_ in body.blood)
-function moveBody(B,w,soft){B.v('w').set(w);E.ink_body(...B.g('s w joint parent a m o'),B.id?1:.90);E.ink_soak(...B.g('ink'),w[11],w[12]);
+function moveBody(B,w,soft){const W=B.v('w');W.fill(0);W.set(w);E.ink_body(...B.g('s w joint parent a m o c'),B.id?1:.90);E.ink_soak(...B.g('ink'),w[11],w[12]);
   if(!soft){B.on=false;return}if(!B.on){E.ink_settle(...B.g('rest nor bi bw m p q t0 t1 tn'));B.on=true;if(B.fall&&!calm)E.ink_drop(...B.g('s p q t1 att'),B.F.garment,.2);B.fall=false}
   if(w[11]>0)E.ink_cloth(...B.g('s w joint m rest nor bi bw p q t0 t1 tn maxd stiff att ci cl cs'),B.F.garment,w[11]>.021?3:2);E.ink_drape(...B.g('p t1 ni nw d0 d1 m bi rope off out'))}
 
 function troupe(gl,wide){
   const vs=`#version 300 es
 precision highp float;layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec2 t;layout(location=3)in uvec4 si;layout(location=4)in vec4 sw;layout(location=5)in vec3 d;
-uniform mat4 VP;uniform vec4 M[126];uniform vec4 at;out vec2 uv;out vec3 N,W,R;
+uniform mat4 VP;uniform vec4 M[132];uniform vec4 at;out vec2 uv;out vec3 N,W,R;
 void main(){vec4 w=sw/dot(sw,vec4(1.)),r0=vec4(0.),r1=r0,r2=r0,q=vec4(p*2.048,1.);for(int k=0;k<4;k++){int b=int(si[k])*3;r0+=M[b]*w[k];r1+=M[b+1]*w[k];r2+=M[b+2]*w[k];}
   vec3 x=vec3(dot(r0,q),dot(r1,q),dot(r2,q))+d;N=vec3(dot(r0.xyz,n),dot(r1.xyz,n),dot(r2.xyz,n));uv=t;R=q.xyz;W=at.xyz+x*at.w;gl_Position=VP*vec4(W,1.);}`;
   const fs=`#version 300 es

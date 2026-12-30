@@ -19,11 +19,13 @@ The game logic, the liquid ink, the bodies, the cloth and every sound are writte
 ## What is in it
 
 - Two characters, Volt and Ash
-- Six guns, each with its own reload, and a scope on the Synth-Wave
+- Six guns modelled in Blender, each with its own reload, in three finishes: Original, Undertow and Hot Wax
+- Guns with moving parts: a swinging chain, bendy hoses, a speaker that thumps, a pressure needle, piano keys, and ink that sloshes. All of it is worked out in Blood
+- A scope on the Synth-Wave
 - A stadium with sliding boxes, lifts, rolling balls and four ink cannons
 - Bots on three levels, and rooms for up to eight players
 - Keyboard and mouse, or touch
-- Light, Medium and High graphics, picked to suit the device
+- Low, Medium and High graphics, picked to suit the device
 
 | | | |
 | --- | --- | --- |
@@ -56,8 +58,10 @@ The game logic, the liquid ink, the bodies, the cloth and every sound are writte
 | `src/fluid.blood` | the flowing ink |
 | `src/splash.blood`, `src/spray.blood` | how a blob breaks up, and the drops it throws |
 | `src/body.blood`, `src/cloth.blood`, `src/flag.blood` | how characters, clothes and flags move |
-| `src/reload.blood` | reloads and recoil (made from `gen/reload.tpl`) |
+| `src/reload.blood` | reloads and recoil |
+| `src/motion.blood` | springs, chain, hoses and moving parts of the guns |
 | `src/synth.blood` | every sound |
+| `web/arsenal.js` | draws the guns and their finishes |
 | `web/cannon.js` | draws the Blender ink cannon |
 | `gen/models` | turns the Blender models into game files |
 | `web/` | the drawing code and the page |

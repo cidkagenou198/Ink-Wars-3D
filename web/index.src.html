@@ -227,7 +227,7 @@ legend,.lab,.fld{color:var(--paper)}.lab input{accent-color:var(--a)}#nm,#jc{bac
   <label><input type="radio" name="tim" id="t180" value="180"><span>3 min</span></label></fieldset></div>
  <p id="nsay" role="status" hidden></p>
  <div id="code" data-in="code" hidden><input id="jc" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Friend’s code" aria-label="Room code"><button id="join">Join</button></div>
- <div id="more" data-in="home room paused over" data-tab="set"><dl id="keys"><div><dt>WASD</dt><dd>Move</dd></div><div><dt>Mouse</dt><dd>Aim</dd></div><div><dt>Left click</dt><dd>Fire</dd></div><div><dt>Space</dt><dd>Jump</dd></div><div><dt>1 to 6</dt><dd>Change gun</dd></div><div><dt>R</dt><dd>Reload</dd></div><div><dt>E</dt><dd>Use an ink cannon</dd></div><div><dt>Q</dt><dd>Burst, when full</dd></div><div><dt>Right click</dt><dd>Scope, on the Synth-Wave</dd></div><div><dt>Z</dt><dd>Scope on or off</dd></div></dl><fieldset id="gfx"><legend id="gfxL">Graphics</legend><label><input type="radio" name="gfx" id="q0" value="0" checked><span>Auto</span></label><label><input type="radio" name="gfx" id="q1" value="1"><span>Light</span></label><label><input type="radio" name="gfx" id="q2" value="2"><span>Medium</span></label><label><input type="radio" name="gfx" id="q3" value="3"><span>High</span></label></fieldset><fieldset id="when"><legend>Time of day</legend><label><input type="radio" name="when" id="sky0" value="0" checked><span>Sunset</span></label><label><input type="radio" name="when" id="sky1" value="1"><span>Night</span></label></fieldset><label class="lab" for="sens">Aim speed<input type="range" id="sens" min="0.3" max="2.5" step="0.1" value="1"></label><div class="row"><button id="snd" aria-pressed="true">Sound on</button><button id="mus" aria-pressed="true">Music on</button></div></div>
+ <div id="more" data-in="home room paused over" data-tab="set"><dl id="keys"><div><dt>WASD</dt><dd>Move</dd></div><div><dt>Mouse</dt><dd>Aim</dd></div><div><dt>Left click</dt><dd>Fire</dd></div><div><dt>Space</dt><dd>Jump</dd></div><div><dt>1 to 6</dt><dd>Change gun</dd></div><div><dt>R</dt><dd>Reload</dd></div><div><dt>E</dt><dd>Use an ink cannon</dd></div><div><dt>Q</dt><dd>Burst, when full</dd></div><div><dt>Right click</dt><dd>Scope, on the Synth-Wave</dd></div><div><dt>Z</dt><dd>Scope on or off</dd></div></dl><fieldset id="gfx"><legend id="gfxL">Graphics</legend><label><input type="radio" name="gfx" id="q0" value="0" checked><span>Auto</span></label><label><input type="radio" name="gfx" id="q1" value="1"><span>Low</span></label><label><input type="radio" name="gfx" id="q2" value="2"><span>Medium</span></label><label><input type="radio" name="gfx" id="q3" value="3"><span>High</span></label></fieldset><fieldset id="when"><legend>Time of day</legend><label><input type="radio" name="when" id="sky0" value="0" checked><span>Sunset</span></label><label><input type="radio" name="when" id="sky1" value="1"><span>Night</span></label></fieldset><label class="lab" for="sens">Aim speed<input type="range" id="sens" min="0.3" max="2.5" step="0.1" value="1"></label><div class="row"><button id="snd" aria-pressed="true">Sound on</button><button id="mus" aria-pressed="true">Music on</button></div></div>
  <div class="row main"><button id="go" disabled>Loading</button><button id="quit" hidden>Quit</button></div>
  <div id="net" data-in="home" data-tab="play"><button id="rnd" disabled>Random match</button><button id="cod" disabled>Play with friends</button></div>
  <div id="two" data-in="room" data-tab="play" hidden><button id="side">Switch team</button></div>
@@ -235,6 +235,7 @@ legend,.lab,.fld{color:var(--paper)}.lab input{accent-color:var(--a)}#nm,#jc{bac
 <script id="folk0" type="application/octet-stream">@@VOLT@@</script>
 <script id="folk1" type="application/octet-stream">@@ASH@@</script>
 <script id="cann" type="application/octet-stream">@@CANN@@</script>
+<script id="gunp" type="application/octet-stream">@@GUNP@@</script>
 <script id="fs" type="x-shader">#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 // Loop limits are uniforms: Windows drivers then keep loops as loops, and never unroll them into a huge program.
@@ -596,7 +597,7 @@ const cv=$('c'),gl=cv.getContext('webgl2',{alpha:false,antialias:true,powerPrefe
 let pg,lg,gva,gbo;const FLAG=[];for(let n=0;n<4;n++)for(let y=0;y<8;y++)for(let x=0;x<13;x++){const a=n*126+y*14+x;FLAG.push(a,a+1,a+14,a+1,a+15,a+14)}
 const POLES=[];for(const [x,z] of [[83,237],[125,237],[83,51],[125,51]]){const b=504+POLES.length/10;for(let i=0;i<4;i++)for(const y of [7.9,32.2]){const s=i===0||i===3?-1:1,t=i<2?-1:1;POLES.push(x-.28+s*.24,y,z+t*.24,s*.7,0,t*.7,0,0,-1,0)}for(let i=0;i<4;i++){const a=b+i*2,c=b+(i+1)%4*2;FLAG.push(a,c,a+1,c,c+1,a+1)}}
 let pm,lm,mt_,mf,mw=0,mh=0,pb,lb,bva,bbo;const blob=new Float32Array(8*(96*3+420));
-let camUp=0,pf,lf0,made,tl,fl,ta,floorT=0,packT=0,LW=0,LH=0,kL=0,kR=0,blank,dbuf,pr,po,loc,lo2,tf,tw,fb,ft,fw=0,fh=0,ready=true,scale=.32,cap=9e5,rich=false,lev=2,fence=null,slow=0;
+let camUp=0,pf,lf0,made,tl,fl,ta,floorT=0,packT=0,LW=0,LH=0,blank,dbuf,pr,po,loc,lo2,tf,tw,fb,ft,fw=0,fh=0,ready=true,scale=.32,cap=9e5,rich=false,lev=2,fence=null,slow=0;
 async function setupGL(again){
   const px=gl.getExtension('KHR_parallel_shader_compile'),jobs=[];
   const sh=(t,s)=>{const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);return h},vs='#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
@@ -606,7 +607,7 @@ async function setupGL(again){
   if(px)while(!jobs.every(([p])=>gl.getProgramParameter(p,px.COMPLETION_STATUS_KHR))&&!gl.isContextLost())await new Promise(r=>setTimeout(r,60));
   for(const [p,b] of jobs)if(!gl.getProgramParameter(p,gl.LINK_STATUS)&&!gl.isContextLost())throw Error((gl.getShaderInfoLog(b)||'')+gl.getProgramInfoLog(p));
   const names='F W N res eye cx cy cz tanf time B0 B1 D C Ca Cb K cnt gun boost sty rel skin Cg G4 nC nB nD nP nM nR raw S A home L SUN SKY HAZE M';loc=look(pr,names);lm=pm&&look(pm,names);lf0=look(pf,names);made=kind();lo2=look(po,'T px full fx glow');lb=look(pb,'eye cx cy cz lens ex L SUN SKY HAZE time');flagsGL();bva=gl.createVertexArray();gl.bindVertexArray(bva);bbo=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bbo);gl.bufferData(gl.ARRAY_BUFFER,blob.byteLength,gl.DYNAMIC_DRAW);for(const i of [0,1]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,i*16);gl.vertexAttribDivisor(i,1)}
-  blank=gl.createVertexArray();gl.bindVertexArray(blank);if(!again)try{YARD=armory(gl);CREW=troupe(gl,coarse?2048:4096);FORGE=foundry(gl,coarse?512:768)}catch(e){console.warn(e)}gl.bindVertexArray(blank);
+  blank=gl.createVertexArray();gl.bindVertexArray(blank);if(!again)try{YARD=armory(gl);CREW=troupe(gl,coarse?2048:4096);FORGE=foundry(gl,coarse?512:768);YARS=arsenal(gl)}catch(e){console.warn(e)}gl.bindVertexArray(blank);
   const tx=(f,w,h)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,f,w,h);for(const k of ['MIN_FILTER','MAG_FILTER'])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl.LINEAR);for(const k of 'ST')gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_WRAP_'+k],gl.CLAMP_TO_EDGE);return t};
   tf=tx(gl.RGBA16F,nx,ny);tw=tx(gl.RG16F,AW,AH);LW=rich?416:coarse||lev===1?156:208;LH=rich?576:coarse||lev===1?216:288;tl=tx(gl.RGBA8,LW,LH);fl=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fl);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tl,0);ta=tx(gl.RGBA8,1024,1024);boardK='';fb=gl.createFramebuffer();fw=0;setupGL.tx=tx;
 }
@@ -616,7 +617,7 @@ function size(){
   const k=Math.min(scale,Math.sqrt(cap/(W*H))),w=Math.max(64,Math.round(W*k/16)*16),h=Math.max(64,Math.round(H*k/16)*16);
   if(w!==fw||h!==fh){fw=w;fh=h;if(ft)gl.deleteTexture(ft);ft=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,ft);gl.texStorage2D(gl.TEXTURE_2D,7,gl.RGBA8,w,h);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);for(const k of 'ST')gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_WRAP_'+k],gl.CLAMP_TO_EDGE);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ft,0);if(dbuf)gl.deleteTexture(dbuf);dbuf=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,dbuf);gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,w,h);for(const k of ['MIN_FILTER','MAG_FILTER'])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl.NEAREST);for(const k of 'ST')gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_WRAP_'+k],gl.CLAMP_TO_EDGE);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,dbuf,0)}
 }
-const K=new Float32Array(192),V=k=>new Float32Array(k);let kick=0,shake=0,stride=0,hurt=0,dead=0,burstFx=0,deathCam=null;
+const K=new Float32Array(192),V=k=>new Float32Array(k);let drawT=0,kick=0,shake=0,stride=0,hurt=0,dead=0,burstFx=0,deathCam=null;
 /* The big screen shows the score; the ribbon round the yard runs a line of text. Both live in one picture. */
 const bcv=document.createElement('canvas');bcv.width=bcv.height=1024;const bx=bcv.getContext('2d');let boardK='',boardT=0;document.fonts?.load('40px "Dela Gothic One"','INK 4%').then(()=>boardK='').catch(()=>{});
 function board(now,g){const live=mode==='play'||mode==='paused',o=Math.round(g[1]*100),b=Math.round(g[2]*100),t=Math.max(0,Math.ceil(g[0])),clock=Math.floor(t/60)+':'+String(t%60).padStart(2,'0'),k=[live,o,b,clock,mode==='over'].join();if(k===boardK||now-boardT<250&&boardK)return;const first=!boardK;boardK=k;boardT=now;
@@ -653,17 +654,18 @@ function glass(g,x,y,z,d,now){ // the scope over the picture: how far it is to w
   const m=Math.round(t/5.6)+' m';if(m!==glassK){glassK=m;$('sd').textContent=m}
   let w='M-40 62';for(let i=1;i<=32;i++){const q=i/32,a=(.7+kick*13)*Math.sin(q*3.14);w+='L'+(-40+q*80).toFixed(1)+' '+(62+Math.sin(i*1.9+now*.012)*a*(i%2?1:-.6)).toFixed(1)}$('sw').setAttribute('d',w)}
 function draw(ex,now){
+  const T60=Math.min(6,Math.max(0,(now-drawT)*.06));drawT=now;
   if(!ready||gl.isContextLost())return;size();
   const g=view('g'),me=PL,fresh2=rich||!(packT++%2);if(fresh2)E.ink_pack(...args('a b u v out wa wb wo'));
   let x=g[me]+g[me+2]*ex,z=g[me+1]+g[me+3]*ex,y=g[me+19]+8.4,w=yaw,p=pitch,show=mode==='play'||mode==='paused'?1:0;
   const gone=g[me+8]>0;
   if(mode==='menu'||mode==='over'){const a=now*.00007+.6;x=104+Math.sin(a)*84;z=144+Math.cos(a)*122;y=32;w=Math.atan2(104-x,z-144);p=-.36;show=0}
   else if(gone){deathCam??={x,z,y};const k=Math.min(1,(180-g[me+8])/70);x=deathCam.x;z=deathCam.z;y=deathCam.y+k*16;p=-.35-k*.55;show=0}
-  else{deathCam=null;const v=Math.hypot(g[me+2],g[me+3]);if(!calm){stride+=v*.02;y+=Math.sin(stride*14)*.16*Math.min(1,v*2)}
+  else{deathCam=null;const v=Math.hypot(g[me+2],g[me+3]);if(!calm){stride+=v*.02*T60;y+=Math.sin(stride*14)*.16*Math.min(1,v*2)}
     // Behind an ink cannon you look over its tank.
     const c=g[me+32]|0;if(c&&show){const q=CN+(c-1)*8;x=Math.max(3,Math.min(nx-4,g[q]-Math.sin(yaw)*15.5));z=Math.max(3,Math.min(ny-4,g[q+1]+Math.cos(yaw)*15.5));y=16.2;show=.5}}
   if(ads>0&&show===1){p+=kick*.012*ads;if(ads>.45)show=.5}
-  if(shake>.01&&!calm){w+=Math.sin(now*.09)*shake*.012;p+=Math.cos(now*.11)*shake*.012}shake*=.88;
+  if(shake>.01&&!calm){w+=Math.sin(now*.09)*shake*.012;p+=Math.cos(now*.11)*shake*.012}shake*=Math.pow(.88,T60);
   const cp=Math.cos(p),cz=[Math.sin(w)*cp,Math.sin(p),-Math.cos(w)*cp],cx=[Math.cos(w),0,Math.sin(w)],cy=[cx[1]*-0-cx[2]*cz[1],cx[2]*cz[0]-cx[0]*cz[2],cx[0]*cz[1]];
   cy[0]=-cx[2]*cz[1];
   const as=innerWidth/innerHeight,hot=g[me+21]>0,tan=Math.max(.62,Math.min(1.05,.62/as))*(1+.07*(burstFx+=((hot?1:0)-burstFx)*.1))/(1+(ZOOM-1)*(mode==='play'||mode==='paused'?ads*ads*(3-2*ads):0));glass(g,x,y,z,cz,now);
@@ -680,8 +682,8 @@ function draw(ex,now){
   gl.uniform4fv(loc.C,C);gl.uniform4fv(loc.Ca,Ca);gl.uniform4fv(loc.Cb,Cb);gl.uniform4fv(loc.Cg,Cg);
   const S=[];for(let i=0;i<96;i++){const o=SH+i*8;if(g[o+6]>0){const q=[g[o]+g[o+3]*ex,g[o+1]+g[o+4]*ex,g[o+2]+g[o+5]*ex,g[o+6]*(g[o+7]>3.5?-1:1)];q.d=(q[0]-x)**2+(q[2]-z)**2;if(ads<=.4||q.d>1100)S.push(q)}}
   const most=[0,10,20,40][lev];if(S.length>most)S.sort((a,b)=>a.d-b.d).length=most;S.forEach((q,i)=>K.set(q,i*4));gl.uniform4fv(loc.K,K);gl.uniform1i(loc.cnt,S.length);
-  kick*=.78;kL*=.80;kR*=.80;const sw=calm?0:Math.min(1,Math.hypot(g[me+2],g[me+3])*2);
-  const sway=[Math.sin(stride*7)*.10*sw+turnX*-.9,Math.abs(Math.cos(stride*7))*-.10*sw+turnY*.7];overlay(now,g,show===1,[cx,cy,cz],sway);const tank=loading(g)[3];gl.uniform4f(loc.gun,kick*.9,Math.sin(stride*7)*.10*sw+turnX*-.9,Math.abs(Math.cos(stride*7))*-.10*sw+turnY*.7,tank);turnX*=.8;turnY*=.8;
+  kick*=Math.pow(.78,T60);thrift();const sw=calm?0:Math.min(1,Math.hypot(g[me+2],g[me+3])*2);
+  const sway=[Math.sin(stride*7)*.10*sw+turnX*-.9,Math.abs(Math.cos(stride*7))*-.10*sw+turnY*.7];overlay(now,g,show===1,[cx,cy,cz],sway);const tank=loading(g)[3];gl.uniform4f(loc.gun,kick*.9,Math.sin(stride*7)*.10*sw+turnX*-.9,Math.abs(Math.cos(stride*7))*-.10*sw+turnY*.7,tank);turnX*=Math.pow(.8,T60);turnY*=Math.pow(.8,T60);
   gl.uniform2f(loc.boost,burstFx,ARM||show<1?0:show);gl.uniform4fv(loc.sty,STY[gun]);const ld=loading(g);gl.uniform4f(loc.rel,ld[0],ld[1],ld[2],0);gl.uniform4f(loc.skin,.3,.3,.32,gun===4?1:0);tags(g,x,y,z,cx,cy,cz,tan,ex);
   gl.uniform1i(loc.nB,BOX);gl.uniform1f(loc.raw,CREW&&CREW.has(0)&&CREW.has(1)?0:1);gl.uniform1i(loc.nD,3);gl.uniform1i(loc.nP,4);gl.uniform1i(loc.nM,rich?24:0);gl.uniform1i(loc.nR,2);
   if(rich||!(floorT++%(lev===1?4:2))){const l=lf0,u=(k,v)=>gl.uniform1i(l[k],v);gl.useProgram(pf);lit(l);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);u('F',0);u('W',1);u('S',3);u('A',4);u('nB',BOX);u('nD',3);u('nP',4);u('nC',4);u('nR',2);u('nM',0);u('cnt',S.length);gl.uniform2f(l.N,nx,ny);gl.uniform2f(l.res,LW,LH);gl.uniform4fv(l.B0,B0);gl.uniform4fv(l.B1,B1);gl.uniform4fv(l.D,D);gl.uniform4fv(l.C,C);gl.uniform4fv(l.Cb,Cb);gl.uniform4fv(l.K,K);gl.uniform2fv(l.G4,[0,1,2,3].flatMap(i=>[g[CN+i*8],g[CN+i*8+1]]));
@@ -699,6 +701,7 @@ function draw(ex,now){
 @@GUNS@@
 @@FOLKJS@@
 @@CANNJS@@
+@@ARSJS@@
 const STY=[[0,.40,.60,.70],[-2,.62,1.02,.72],[-1.4,.86,1.18,1.02],[-.6,.30,.42,.74],[-.4,.52,.86,.86],[4.2,.27,.42,.58]];
 const HELD=[[6.2,.5,0],[6,.7,0],[5.2,1.2,0],[6.2,.55,0],[3.8,.4,1],[7.4,.5,0]],LOADS=[138,150,174,120,144,180];
 const ease=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
@@ -794,7 +797,7 @@ function share(){ // what this page tells the others
   const g=view('g'),s={v:1,n:me(),lv:rank(),j:Net.j,seat:Net.seat,c:++Net.c};if(!Net.r?.mine?.live)s.away=1;
   if(Net.r?.host?.me)s.m=Net.m;
   if(mode==='play'&&Net.cur){
-    s.mi=Net.cur;s.p=[];for(let j=0;j<MEN;j++)if(owner(j)?.me){const o=PL+(j^Net.seat)*PS;s.ch=hero;s.p.push([j,R2(g[o]),R2(g[o+1]),R3(g[o+2]),R3(g[o+3]),R3(g[o+4]),R3(g[o+5]),R2(g[o+19]),R3(g[o+20]),R2(g[o+7]),g[o+8]|0,g[o+9]|0,g[o+21]|0,g[o+28]|0,R2(g[o+6]),g[o+31]|0,g[o+32]|0,g[o+34]>.5?1:0])}
+    s.mi=Net.cur;s.p=[];for(let j=0;j<MEN;j++)if(owner(j)?.me){const o=PL+(j^Net.seat)*PS;s.ch=hero;s.sk=skin;s.p.push([j,R2(g[o]),R2(g[o+1]),R3(g[o+2]),R3(g[o+3]),R3(g[o+4]),R3(g[o+5]),R2(g[o+19]),R3(g[o+20]),R2(g[o+7]),g[o+8]|0,g[o+9]|0,g[o+21]|0,g[o+28]|0,R2(g[o+6]),g[o+31]|0,g[o+32]|0,g[o+34]>.5?1:0])}
     const N=g[6],k=Math.min(40,N),I=new Int16Array(k*8);for(let i=0;i<k;i++){const o=LOG+(N-k+i)%64*8;for(let c=0;c<3;c++){I[i*8+c]=g[o+c]*64;I[i*8+3+c]=g[o+3+c]*2048}I[i*8+6]=g[o+6]*1000;I[i*8+7]=g[o+7]^Net.seat}
     s.sn=N;s.sh=b64(new Uint8Array(I.buffer));s.q=Net.pops.slice(-8);
     if(Net.r.host.me){if(Net.c%20===1||!Net.floor)Net.floor=floorOut();s.f=Net.floor;s.fn=Math.floor(Net.c/20);s.b=[0,1,2,3].flatMap(i=>[R2(g[CR+(10+i)*5]),R2(g[CR+(10+i)*5+1]),R3(g[1864+i*2]),R3(g[1865+i*2])])}
@@ -870,7 +873,7 @@ let sayT=0,hitT=0,loadF=0,takeN=0,landN=0,stepD=0,lastUp=0;const say=(t,ms=1600)
 let hurtT=-1e9,blotT=-1e9,landT=-1e9;function visor(){const v=$('visor');if(v.childElementCount>5)return;for(let i=0;i<3;i++){const e=document.createElement('i'),s=50+Math.random()*130,a=Math.random()*6.28;e.style.cssText=`width:${s}px;height:${s*(.7+Math.random()*.5)}px;left:calc(${50+Math.cos(a)*46}% - ${s/2}px);top:calc(${50+Math.sin(a)*44}% - ${s/2}px);rotate:${Math.random()*360}deg`;v.append(e);setTimeout(()=>e.classList.add('go'),250);setTimeout(()=>e.remove(),2000)}}
 function events(now){
   const s=[...view('s')],w=heard,g=view('g'),me=PL;heard=s;if(mode!=='play'){landN=g[HITS];return}
-  if(s[1]>w[1]){kick=Math.min(1,kick+[.45,1,1,.35,.12,1][gun]);if(gun===4){if(g[me+21]>0)kL=kR=1;else if(g[me+33]>.5)kL=1;else kR=1}if(gun===2||gun===1)shake=Math.max(shake,gun===2?.55:.25);play(0,gun,4,{v:[.42,.62,.8,.42,.46,.6][gun],take:gun===3||gun===4?takeN++%(gun===3?3:4):undefined,vary:gun!==3})}
+  if(s[1]>w[1]){kick=Math.min(1,kick+[.45,1,1,.35,.12,1][gun]);if(gun===4&&g[me+21]>0)shotL=shotR=1;else if(gun===4&&g[me+33]>.5)shotL=1;else shotR=1;if(gun===2||gun===1)shake=Math.max(shake,gun===2?.55:.25);play(0,gun,4,{v:[.42,.62,.8,.42,.46,.6][gun],take:gun===3||gun===4?takeN++%(gun===3?3:4):undefined,vary:gun!==3})}
   if(s[12]>w[12]){play(53,0,1,{v:.6});say(touch?'Fire to shoot, Jump to get off':'Click to shoot, E to get off',2200)}
   if(s[13]>w[13]){buzz(45);kick=1;shake=Math.max(shake,.8);play(0,2,4,{v:.95,r:.74});play(30,3,3,{v:.3,r:.7})}
   // Where ink landed, nearest and newest first; on somebody, it also stays on them.
@@ -959,25 +962,26 @@ function paint(now){
 /* ---- Guns, coins and the shop ---- */
 // name, what it does, price
 const GUNS=[['Amp-Fire','Fast ink bolts out of a cooking amp',0],['Street Riot','Two barrels, huge up close',150],['Bass Cannon','One giant blob that bursts, one hit pops',400],['Cyber-Pulse','Three quick pulses, far and sharp',0],['Dual Sync','One in each hand, shots bounce',200],['Synth-Wave','A long beam that paints its whole path',300]];
-const SKINS=[['Factory',0,null],['Mint',60,[.20,.62,.42]],['Night',90,[.035,.035,.06]],['Candy',90,[.85,.16,.42]],['Gold',200,[.95,.58,.08]]];
+const SKINS=[['Original',0,'Dark steel, brass and violet ink'],['Undertow',120,'Deep sea teal with copper trim'],['Hot Wax',180,'Red and cream, like an old record']];
 const hex=c=>'rgb('+c.map(x=>Math.round(255*Math.pow(x,1/2.2))).join()+')';
-const GIFT=GUNS.reduce((a,g)=>a+g[2],0);let skin=0,wallet={v:3,c:0,g:GIFT,p:0,own:[]};
-try{const w=JSON.parse(localStorage.ink3dWallet||'null');if(w){wallet={v:3,c:Math.max(0,+w.c|0),g:w.v===3?Math.max(0,Math.min(GIFT,+w.g|0)):0,p:Math.max(0,+w.p|0),own:Array.isArray(w.own)?w.own.filter(x=>typeof x==='string').slice(0,40):[]};
+const GIFT=GUNS.reduce((a,g)=>a+g[2],0);let skin=0,wallet={v:4,c:0,g:GIFT,p:0,own:[]};
+try{const w=JSON.parse(localStorage.ink3dWallet||'null');if(w){wallet={v:4,c:Math.max(0,+w.c|0),g:w.v>=3?Math.max(0,Math.min(GIFT,+w.g|0)):0,p:Math.max(0,+w.p|0),own:Array.isArray(w.own)?w.own.filter(x=>typeof x==='string').slice(0,40):[]};
   // The first guns are gone: whoever bought one gets the coins back.
   if(!(w.v>=2)){const old={g4:150,g5:250,g6:400,g7:600};for(const k of wallet.own)wallet.c+=old[k]||0;wallet.own=wallet.own.filter(k=>!old[k])}
+  // The four old paints made way for the finishes: their coins come back too.
+  if(!(w.v>=4)){const old={s1:60,s2:90,s3:90,s4:200};let back=0;for(const k of new Set(wallet.own))back+=old[k]||0;wallet.c+=back;wallet.own=wallet.own.filter(k=>!old[k]);localStorage.removeItem('ink3dSkin');if(w.v)localStorage.ink3dWallet=JSON.stringify({...wallet,v:4})}
   if(!(w.v>=3))wallet.g=GUNS.reduce((a,x,i)=>a+(wallet.own.includes('g'+i)?0:x[2]),0)}}catch{}
 const has=id=>!((id[0]==='g'?GUNS[id.slice(1)]?.[2]:SKINS[id.slice(1)]?.[1])>0)||wallet.own.includes(id),keep=()=>save('ink3dWallet',JSON.stringify(wallet));
 // Level n starts at 400 n(n-1) / 2 points.
 const need=n=>200*n*(n-1),rank=()=>{let n=1;while(n<999&&wallet.p>=need(n+1))n++;return n};
-const pic=(i,k=skin)=>ARM?`<img class="gs" alt="" src="${photo(i,k)}">`:'';
+const pic=(i,k=skin)=>ARM&&GUNP?`<img class="gs" alt="" src="${photo(i,k)}">`:'';
 /* ---- Your gun and hands, and the gun on show in the menus: a second canvas over the yard ---- */
-const g3=$('g3');let hg=null,ARM=null,YARD=null,CREW=null,SHOW=null,FORGE=null;
-try{hg=g3.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true});if(hg){ARM=armory(hg);SHOW=troupe(hg,2048);hg.clearColor(0,0,0,0)}}catch(e){console.warn(e);ARM=null}
+const g3=$('g3');let hg=null,ARM=null,YARD=null,CREW=null,SHOW=null,FORGE=null,ARS=null,YARS=null;
+try{hg=g3.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true});if(hg){ARM=armory(hg);ARS=arsenal(hg);SHOW=troupe(hg,2048);hg.clearColor(0,0,0,0)}}catch(e){console.warn(e);ARM=null}
 g3.addEventListener('webglcontextlost',()=>{ARM=null;g3.hidden=true});
 const COST=[.0215,.125,.24,.027,.033,.105],STAT=[[2,4,3],[5,2,2],[5,1,3],[3,4,4],[3,4,3],[4,2,5]];
 function fit3(){const d=Math.min(devicePixelRatio||1,lev===1?1:coarse&&!rich?1.5:2),k=Math.min(d,Math.sqrt((coarse?1.1e6:2.4e6)*1/(innerWidth*innerHeight))),W=Math.round(innerWidth*k),H=Math.round(innerHeight*k);if(g3.width!==W||g3.height!==H){g3.width=W;g3.height=H}return W/innerWidth}
 const mix3=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t),sum3=(a,b)=>a.map((x,i)=>x+b[i]);
-let slosh=[0,0],sv=[0,0],drawn=-1,swapT=0;
 const spin=(M,v)=>[0,1,2].map(c=>M[c*4]*v[0]+M[c*4+1]*v[1]+M[c*4+2]*v[2]),unit=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
 // The reload rig Blood worked out for the gun in view, as matrices.
 let rigP=null;const rig=(i,f,low,l=0,q=0)=>{rigP||=room(RIGN);E.ink_reload(...rigP,i,f,low,l,q);return unrig(new Float32Array(E.memory.buffer,rigP[0],RIGN))};
@@ -985,15 +989,25 @@ const unrig=o=>({off:o.slice(0,3),rot:o.slice(3,6),fill:o[6],fill0:o[7],parts:[1
 // Where each gun sits in your view: place, size
 const HOLD3=[[2.0,-2.0,-4.7,.60],[2.1,-2.0,-4.3,.60],[2.9,-2.9,-6.4,.52],[2.0,-2.0,-4.2,.60],[2.3,-2.0,-6.2,.62],[2.1,-2.1,-4.3,.56]];
 const joint=(F,e)=>{const d=[e[0]-F[12],e[1]-F[13],e[2]-F[14]];return [0,1,2].map(c=>F[c*4]*d[0]+F[c*4+1]*d[1]+F[c*4+2]*d[2])};
+const gearOf=()=>({s:room(300),w:room(20),o:room(540)}),bits=(p,a,n)=>new Float32Array(E.memory.buffer,p[0]+a*4,n);
+let gearMs=0,physics=2,shotR=0,shotL=0,holdT=0,yaw0=0,nod0=0,mineG=null,showG=null,tableG=null,skyG=[0,1,0],sumMs=0;
+// What one gun does this moment. w: see M_ in motion.blood. rigO: the reload rig that goes with it.
+function gear(G,rigO,w){bits(G.w,0,20).set(w);const t=performance.now();E.ink_weapon(...G.s,...G.w,...rigO,...G.o);sumMs+=performance.now()-t;return bits(G.o,0,540)}
+// Never more than half a millisecond of this in one picture: chains and hoses go first, then other people's springs.
+function thrift(){gearMs+=(sumMs-gearMs)*.03;sumMs=0;if(gearMs>.5&&physics>0){physics--;gearMs=.2}}
+const parts3=v=>({q:v.subarray(16,220),q2:v.subarray(220,424),str:v.subarray(424,520),glow:v.subarray(520,537)}),fold=a=>Math.atan2(Math.sin(a),Math.cos(a));
 function holdGun(g,basis,sway,now){
-  if(drawn!==gun){drawn=gun;swapT=1}swapT*=calm?0:.86;const L=g[PL+31],f=L>0?1-L/LOADS[gun]:0,ink=g[PL+6],o=rig(gun,f,ink,calm?0:kL,calm?0:kR),as=innerWidth/innerHeight,V=HOLD3[gun],S=V[3],tall=as<1,q=tall?.35:.95,[cx,cy,cz]=basis,to=v=>[v[0]*cx[0]+v[1]*cx[1]+v[2]*cx[2],v[0]*cy[0]+v[1]*cy[1]+v[2]*cy[2],-(v[0]*cz[0]+v[1]*cz[1]+v[2]*cz[2])];
-  sv[0]+=(-slosh[0]*.10+sway[0]*.35);sv[1]+=(-slosh[1]*.10+kick*.05);sv=sv.map(x=>x*.93);slosh=slosh.map((x,i)=>Math.max(-.5,Math.min(.5,x+sv[i])));
-  const k=calm?.35:1,big=gun===2?1.5:gun===1||gun===5?1.2:.8,M=mm(mt(V[0]*q+o.off[0]*(tall?.6:1)+sway[0],V[1]+.22+o.off[1]+(tall?.45:0)-swapT*3.6+sway[1],V[2]-(tall?2.6:0)+o.off[2]+kick*.75*big),mm(mr(1,Math.PI/2+.10+o.rot[1]*k+sway[0]*.5),mm(mr(2,.045+o.rot[2]*k+kick*.09*big-swapT*.6),mm(mr(0,o.rot[0]*k),mm(mt(0,0,0,S),o.frame)))));
-  const up=unit(sum3(unit(spin(M,to([0,1,0]))),[slosh[1],0,slosh[0]]));
-  hg.viewport(0,0,g3.width,g3.height);ARM.draw(gun,{who:hero?1:2,VP:mp(Math.max(.5,Math.min(.72,.5/as)),as,.4,90),M,eye:[0,0,0],nt:night?1:0,L:to(SUNL),U:to([0,1,0]),skin:SKINS[skin][2],fill:f?o.fill:ink,fill0:f?o.fill0:ink,tilt:up,parts:o.parts,mag2:o.mag2,elbowL:joint(o.frame,[-6.8,-6.2,-4.2]),elbowR:joint(o.frame,[-7.2,-5.2,2.2]),hands:true,line:.04,hot:burstFx})}
+  const dt=Math.min(.25,Math.max(0,(now-holdT)/1000));holdT=now;const me=PL,L=g[me+31],f=L>0?1-L/LOADS[gun]:0,ink=g[me+6],[cx,cy,cz]=basis,rate=dt>0?1/Math.max(dt,.004):0,c=Math.cos(yaw),n=Math.sin(yaw),vx=g[me+2]/.62,vz=g[me+3]/.62;
+  rigP||=room(RIGN);mineG||=gearOf();const v=gear(mineG,rigP,[dt,gun,shotR,shotL,Math.max(-12,Math.min(12,fold(yaw-yaw0)*rate)),Math.max(-12,Math.min(12,(pitch-nod0)*rate)),vx*n-vz*c,vx*c+vz*n,g[me+20],g[me+20]?1:0,ads,f,lev===1&&physics<2?1:physics||1,...skyG,calm?.2:1,7,ink,1]);yaw0=yaw;nod0=pitch;shotR=shotL=0;
+  const i=v[10],o=unrig(new Float32Array(E.memory.buffer,rigP[0],RIGN)),V=HOLD3[i],as=innerWidth/innerHeight,tall=as<1,q=tall?.35:.95,k=calm?.35:1,to=v=>[v[0]*cx[0]+v[1]*cx[1]+v[2]*cx[2],v[0]*cy[0]+v[1]*cy[1]+v[2]*cy[2],-(v[0]*cz[0]+v[1]*cz[1]+v[2]*cz[2])];
+  const M=mm(mt(V[0]*q+o.off[0]*(tall?.6:1)+v[0],V[1]+.22+o.off[1]+(tall?.45:0)+v[1],V[2]-(tall?2.6:0)+o.off[2]+v[2]),mm(mr(1,Math.PI/2+.10+o.rot[1]*k+v[4]),mm(mr(2,.045+o.rot[2]*k+v[5]),mm(mr(0,o.rot[0]*k+v[3]),mm(mt(0,0,0,V[3]),o.frame)))));
+  skyG=unit(spin(M,to([0,1,0])));const up=unit(sum3(skyG,[v[8],0,v[9]]));
+  const O={who:hero?1:2,VP:mp(Math.max(.5,Math.min(.72,.5/as)),as,.4,90),M,eye:[0,0,0],nt:night?1:0,L:to(SUNL),U:to([0,1,0]),fill:f?o.fill:ink,fill0:f?o.fill0:ink,tilt:up,parts:o.parts,elbowL:joint(o.frame,[-6.8,-6.2,-4.2]),elbowR:joint(o.frame,[-7.2,-5.2,2.2]),hands:true,only:true,line:.04,hot:burstFx,finish:skin,blue:false,fresh:o.mag2&&bits(rigP,82,12),fine:lev===1?0:1,...parts3(v)};
+  hg.viewport(0,0,g3.width,g3.height);ARM.draw(i,O);ARS.draw(i,O)}
 /* ---- The other players, and your own in the lobby ---- */
 const NAMES=['Volt','Ash'],bodies=new Map,firedBy=Array(MEN).fill(0),cdWas=Array(MEN).fill(0),wasGone=Array(MEN).fill(1);let bodyT=0,hero=0,crewT=0,showT=0,showOff=0,peekGun=-1;
 const heroOf=k=>{if(!k)return hero;const d=Net.on&&Net.r?.seats[k^Net.seat]?.d;return d?num(d.ch,0,1)|0:Net.on?(k^Net.seat)%2:k<4?(k+hero)%2:k%2};
+const finishOf=k=>{if(!k)return skin;const d=Net.on&&Net.r?.seats[k^Net.seat]?.d;return d?num(d.sk,0,2)|0:Net.on?0:[0,1,2,0,2,0,1,2][k]};
 const bodyOf=(k,id)=>{const q=k*2+id;let b=bodies.get(q);if(!b&&FOLK[id]){b=mkBody(id);bodies.set(q,b)}return b};
 function fresh(){for(const [q,b] of bodies)if(q<MEN*2){b.v('ink').fill(0);b.on=false}wasGone.fill(1)}
 // Ink that hits somebody stays on them, where it hit.
@@ -1014,7 +1028,11 @@ function crew(now,ex,g,c){const dt=mode==='paused'?0:Math.min(.05,Math.max(0,(no
   list.forEach((p,i)=>{
     // Far away people move every other picture; only the nearest have cloth that swings.
     p.b.wait=(p.b.wait||0)+dt;if(!(p.far>75&&!p.w[10]&&(bodyT+p.k)%2)){p.w[11]=Math.min(.05,p.b.wait);p.b.wait=0;moveBody(p.b,p.w,i<(rich?3:lev===1?0:coarse?1:2)&&p.far<100)}p.opt={VP,at:[p.px,p.py,p.pz,5.6],eye:[x,y,z],nt:night?1:0,L:SUNL,lod:p.far>(rich?140:80)?2:p.far>(rich?60:coarse||lev===1?0:32)?1:0,rim:TEAM[p.k>3?1:0],sun:p.b.sun,pop:p.pop,die:p.gone?p.b.v('s')[11]:0,blue:p.k<4,far:[W,H],Z:dbuf};CREW.draw(p.b,p.opt,0)});
-  if(YARD)for(const p of list){if(p.pop>.35||g[p.o+32]>0)continue;const o=p.b.v('o'),R=unrig(o),M=mm(mt(p.px,p.py,p.pz,5.6),at4(o,94)),lv=p.w[7]?null:g[p.o+6];YARD.draw(p.i,{lod:p.far>(rich?110:60)?2:p.far>(rich?45:24)?1:0,VP,M,nt:night?1:0,eye:[x,y,z],L:SUNL,U:[0,1,0],blue:p.k>3,fill:lv??R.fill,fill0:lv??R.fill0,tilt:unit(spin(M,[0,1,0])),parts:R.parts,mag2:R.mag2,hot:g[p.o+21]>0?1:0,far:[W,H],Z:dbuf})}
+  // Their guns: the nearest have moving parts too, and with High graphics the two closest have swinging chains and hoses.
+  if(YARS&&GUNP)list.forEach((p,n)=>{if(p.pop>.35||g[p.o+32]>0)return;const G=p.b.G||=gearOf(),o=p.b.v('o'),R=unrig(o),M=mm(mt(p.px,p.py,p.pz,5.6),at4(o,94)),lv=p.w[7]?null:g[p.o+6],sky=unit(spin(M,[0,1,0])),near=p.gone?0:physics<1||lev===1?0:p.far<(rich?45:26)&&n<(rich?5:2)?rich&&n<2&&physics>1?2:1:0,sn=Math.sin(p.w[2]),cs=Math.cos(p.w[2]),hand=p.w[13];
+    const y1=p.w[2],wy=p.w[11]>0?Math.max(-8,Math.min(8,fold(y1-(p.b.yaw1??y1))/Math.max(p.w[11],.008))):0;if(p.w[11]>0)p.b.yaw1=y1;
+    const v=gear(G,p.b.P.o,[p.w[11],p.i,p.w[10]&&(p.i!==4||hand!==1)?1:0,p.w[10]&&p.i===4&&hand>.5?1:0,wy,0,(p.w[0]*sn-p.w[1]*cs)/.62,(p.w[0]*cs+p.w[1]*sn)/.62,p.w[5],p.w[4],p.w[16],p.w[7],near,...sky,calm?.2:1,3,0,0]);
+    YARS.draw(p.i,{lod:p.far>(rich?90:lev===1?34:52)?2:p.far>(rich?34:lev===1?0:17)?1:0,VP,M,nt:night?1:0,eye:[x,y,z],L:SUNL,U:[0,1,0],blue:p.k>3,finish:finishOf(p.k),fill:lv??R.fill,fill0:lv??R.fill0,tilt:near>1?unit(sum3(sky,[v[8],0,v[9]])):sky,fresh:R.mag2&&bits(p.b.P.o,82,12),hot:g[p.o+21]>0?1:0,far:[W,H],Z:dbuf,fine:rich?1:0,...parts3(v)})});
   // The ink cannons: foot, turntable, barrel. The tank fills in the colour of whoever is on it.
   if(YARD)for(let i=0;i<4;i++){const c=CN+i*8,o=g[c+4]|0,X=g[c],Z=g[c+1],d=[X-x,6-y,Z-z],q=[cx,cz].map(a=>a[0]*d[0]+a[1]*d[1]+a[2]*d[2]);if(q[1]<-14||Math.abs(q[0])>as*Math.max(q[1],0)+16)continue;
     const M=mt(X,0,Z,1),R=mr(1,Math.PI/2-g[c+2]),T=mm(R,mm(mt(-1.6*g[c+6],6.6,0),mm(mr(2,g[c+3]+.05*g[c+6]),mt(0,-6.6,0)))),f=o?1-g[PL+(o-1)*PS+10]/(o>1?84:54)*.55:.30;
@@ -1027,31 +1045,34 @@ function lobby(now,px){const r=$('spot').getBoundingClientRect();if(r.width<20||
   const idle=held3===null&&!calm?Math.sin(now*.0006)*.16:0;const peer=gun===5&&!(showOff>0)&&now%9000>5200?1:0;moveBody(b,[0,0,Math.PI-turnY3-idle+.25,-.10,0,0,gun,showOff,0,0,0,dt,1,0,0,showOff>0||peer?0:1,peer],true);
   const as=r.width/r.height,D=6,t=Math.max(1.06,.80/as)/D,VP=mm(mp(t,as,1,20),mm(mt(0,-.95,-D),mr(0,.05))),x=r.left*px,y=g3.height-r.bottom*px,box=wide.matches?null:$('panel').getBoundingClientRect(),lo=box?Math.max(r.bottom>box.bottom?g3.height-box.bottom*px:y,0):y,hi=box?Math.min(y+r.height*px,g3.height-box.top*px-6*px):y+r.height*px;if(hi<=lo)return;
   hg.enable(hg.SCISSOR_TEST);hg.scissor(x,lo,r.width*px,hi-lo);hg.viewport(x,y,r.width*px,r.height*px);const L=unit([-.45,.6,.65]),q={VP,at:[0,0,0,1],eye:[0,.95,D],L,rim:[.5,.42,.5],sun:1};SHOW.draw(b,q,0);const o=b.v('o'),R=unrig(o),M=at4(o,94);
-  ARM.draw(gun,{VP,M,eye:[0,.95,D],L,U:[0,1,0],skin:SKINS[skin][2],fill:showOff?R.fill:.8,fill0:showOff?R.fill0:.8,tilt:unit(spin(M,[0,1,0])),parts:R.parts,mag2:R.mag2});SHOW.draw(b,q,1);hg.disable(hg.SCISSOR_TEST)}
+  const sky=unit(spin(M,[0,1,0])),v=gear(showG||=gearOf(),b.P.o,[dt,gun,0,0,(held3===null?spinV:spinV*1.5)*-60,0,0,0,0,0,0,showOff,2,...sky,calm?.2:1,2,.8,0]);
+  ARS.draw(gun,{VP,M,eye:[0,.95,D],L,U:[0,1,0],finish:skin,blue:null,fill:showOff?R.fill:.8,fill0:showOff?R.fill0:.8,tilt:unit(sum3(sky,[v[8],0,v[9]])),fresh:R.mag2&&bits(b.P.o,82,12),...parts3(v)});SHOW.draw(b,q,1);hg.disable(hg.SCISSOR_TEST)}
 // Small portraits for the picker
 function face(id){const b=bodyOf(MEN,id),W=220,H=220;if(g3.width<W||g3.height<H){g3.width=Math.max(W,g3.width);g3.height=Math.max(H,g3.height)}moveBody(b,[0,0,Math.PI+.35,0,0,0,id?0:3,0,0,0,0,.02,1],true);for(let i=0;i<20;i++)moveBody(b,[0,0,Math.PI+.35,0,0,0,id?0:3,0,0,0,0,.016,1],true);
   hg.viewport(0,0,W,H);hg.clear(hg.COLOR_BUFFER_BIT|hg.DEPTH_BUFFER_BIT);const q={VP:mm(mp(.27/6,1,1,20),mt(0,id?-1.63:-1.55,-6)),at:[0,0,0,1],eye:[0,1.6,6],L:unit([-.45,.6,.65]),rim:[.5,.42,.5],sun:1};SHOW.draw(b,q,0);SHOW.draw(b,q,1);const c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').drawImage(g3,0,g3.height-H,W,H,0,0,W,H);hg.clear(hg.COLOR_BUFFER_BIT|hg.DEPTH_BUFFER_BIT);return c.toDataURL()}
 // Memory is set aside here, between frames: growing it would cut off anything that is looking at it.
-async function cast(){if(YARD)for(let i=0;i<7;i++){YARD.mesh(i);await wait(0)}if(FORGE)try{await unpackCannon();await FORGE.load()}catch(e){console.warn(e)}for(const i of [hero,1-hero]){await unpackFolk(i,'folk'+i);for(let k=0;k<=MEN;k++)bodyOf(k,i);await CREW?.load(i);if(SHOW)await SHOW.load(i);if(SHOW)$('hp'+i).src=face(i),$('hp'+i).hidden=false,words();await wait(0)}}
+async function cast(){if(YARS)for(let i=0;i<6;i++){YARS.mesh(i);await wait(0)}if(FORGE)try{await unpackCannon();await FORGE.load()}catch(e){console.warn(e)}for(const i of [hero,1-hero]){await unpackFolk(i,'folk'+i);for(let k=0;k<=MEN;k++)bodyOf(k,i);await CREW?.load(i);if(SHOW)await SHOW.load(i);if(SHOW)$('hp'+i).src=face(i),$('hp'+i).hidden=false,words();await wait(0)}}
 // Turntable for the lobby and the shop. Drag it to turn the gun yourself.
-let peek=null,turnY3=.6,spinV=.006,held3=null,told='';
+let tableT=0,tableR=null,peek=null,turnY3=.6,spinV=.006,held3=null,told='';
 const stage=$('stage'),wide=matchMedia('(min-width:720px) and (min-aspect-ratio:5/4)');
 function placeStage(){if(wide.matches)document.body.insertBefore(stage,$('panel'));else $('panel').insertBefore(stage,$('tabs').nextSibling)}wide.addEventListener('change',placeStage);placeStage();
 stage.addEventListener('pointerdown',e=>{held3=e.clientX;try{stage.setPointerCapture(e.pointerId)}catch{}});stage.addEventListener('pointermove',e=>{if(held3===null)return;const d=e.clientX-held3;held3=e.clientX;turnY3+=d*.012;spinV=d*.012});for(const k of ['pointerup','pointercancel'])stage.addEventListener(k,()=>held3=null);
 function onShow(){const i=peek?.g??gun,k=peek?.s??skin,key=[i,k,has('g'+i),tab==='hero'&&!arms(),hero].join();if(key!==told){told=key;const who=tab==='hero'&&!arms();$('snm').textContent=who?NAMES[hero]:GUNS[i][0];$('sby').textContent=who?FACT[hero]:GUNS[i][1]+(has('g'+i)?'':'. Not yours yet');['sp','ss','sr'].forEach((id,n)=>$(id).style.width=STAT[i][n]*20+'%')}return[i,k]}
 function turntable(now,px){
   const r=$('spot').getBoundingClientRect();if(r.width<20||r.height<20)return;if(held3===null){spinV+=((calm?0:.007)-spinV)*.04;turnY3+=spinV}
-  const [i,k]=onShow(),m=ARM.mesh(i),as=r.width/r.height,mid=(m.lo+m.hi)/2,long=(m.hi-m.lo)/2,D=26,t=Math.max(3.1,long*1.10/as)/ (D-long*.4),bob=calm?0:Math.sin(now*.0018)*.18;
+  if(!GUNP)return;const [i,k]=onShow(),m=ARS.mesh(i),as=r.width/r.height,mid=(m.lo+m.hi)/2,long=(m.hi-m.lo)/2,D=26,t=Math.max(3.1,long*1.10/as)/ (D-long*.4),bob=calm?0:Math.sin(now*.0018)*.18;
   const box=wide.matches?null:$('panel').getBoundingClientRect(),x=r.left*px,y=g3.height-r.bottom*px;hg.enable(hg.SCISSOR_TEST);const lo=box?Math.max(r.bottom>box.bottom?g3.height-box.bottom*px:y,0):y,hi=box?Math.min(y+r.height*px,g3.height-box.top*px-6*px):y+r.height*px;if(hi<=lo){hg.disable(hg.SCISSOR_TEST);return}
   hg.scissor(x,lo,r.width*px,hi-lo);hg.viewport(x,y,r.width*px,r.height*px);const M=mm(mt(0,bob-.1,-D),mm(mr(0,.24),mm(mr(1,turnY3),mt(-mid,-.35,0)))),w=calm?0:Math.sin(now*.004)*.05+spinV*4;
-  ARM.draw(i,{hands:false,VP:mp(t,as,1,60),M,eye:[0,0,0],L:unit([-.45,.75,.5]),U:[0,1,0],skin:SKINS[k][2],fill:.66,tilt:unit(sum3(unit(spin(M,[0,1,0])),[0,0,w])),line:.055});hg.disable(hg.SCISSOR_TEST)}
+  // On the stand it fires a dry shot now and then, so that its parts can be seen at work.
+  const dt=Math.min(.05,Math.max(0,(now-tableT)/1000)),beat=!calm&&now%2600<now-tableT?1:0;tableT=now;tableR||=room(RIGN);const sky=unit(spin(M,[0,1,0])),v=gear(tableG||=gearOf(),tableR,[dt,i,beat,beat,Math.max(-9,Math.min(9,-60*spinV)),0,0,0,0,0,0,0,2,...sky,calm?.2:1,0,.66,1]),B=mm(M,mt(-v[2]*.6,0,0));
+  ARS.draw(v[10],{VP:mp(t,as,1,60),M:B,eye:[0,0,0],L:unit([-.45,.75,.5]),U:[0,1,0],finish:k,blue:null,fill:.66,tilt:unit(sum3(sky,[v[8],0,v[9]])),line:.055,one:1,...parts3(v)});hg.disable(hg.SCISSOR_TEST)}
 function overlay(now,g,show,basis,sway){if(!ARM||hg.isContextLost())return;stage.classList.toggle('who',!arms());stage.classList.toggle('solo',!arms()&&tab==='hero');const px=fit3(),menu=!$('panel').hidden,st=menu&&!stage.hidden;g3.style.zIndex=st&&!wide.matches?5:0;hg.viewport(0,0,g3.width,g3.height);hg.clear(hg.COLOR_BUFFER_BIT|hg.DEPTH_BUFFER_BIT);
   if(show&&!menu)holdGun(g,basis,sway,now);if(st)(arms()?turntable:lobby)(now,px)}
 const shots3={};
 // Small pictures of the models for the gun picker and the shop.
 function photo(i,k){const key=i+'-'+k;if(shots3[key])return shots3[key];const W=280,H=150;if(g3.width<W||g3.height<H){g3.width=Math.max(W,g3.width);g3.height=Math.max(H,g3.height)}
-  const m=ARM.mesh(i),as=W/H,mid=(m.lo+m.hi)/2,long=(m.hi-m.lo)/2,M=mm(mt(0,0,-30),mm(mr(0,.10),mm(mr(1,-.28),mt(-mid,-.35,0))));hg.viewport(0,0,W,H);hg.clear(hg.COLOR_BUFFER_BIT|hg.DEPTH_BUFFER_BIT);
-  ARM.draw(i,{VP:mp(Math.max(3.3,long*1.02/as)/30,as,1,60),M,eye:[0,0,0],L:unit([-.4,.75,.55]),U:[0,1,0],skin:SKINS[k][2],fill:.66,tilt:unit(spin(M,[0,1,0])),line:.085});
+  const m=ARS.mesh(i),as=W/H,mid=(m.lo+m.hi)/2,long=(m.hi-m.lo)/2,M=mm(mt(0,0,-30),mm(mr(0,.10),mm(mr(1,-.28),mt(-mid,-.35,0))));hg.viewport(0,0,W,H);hg.clear(hg.COLOR_BUFFER_BIT|hg.DEPTH_BUFFER_BIT);
+  ARS.draw(i,{VP:mp(Math.max(3.3,long*1.02/as)/30,as,1,60),M,eye:[0,0,0],L:unit([-.4,.75,.55]),U:[0,1,0],finish:k,blue:null,fill:.66,tilt:unit(spin(M,[0,1,0])),line:.085,one:1});
   const c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').drawImage(g3,0,g3.height-H,W,H,0,0,W,H);hg.clear(hg.COLOR_BUFFER_BIT|hg.DEPTH_BUFFER_BIT);return shots3[key]=c.toDataURL()}
 function rack(){ // the gun picker, in the lobby too: tap one you own to use it, or a locked one to see the shop
   $('guns').querySelectorAll('label').forEach(e=>e.remove());
@@ -1064,7 +1085,7 @@ let tab='play',quiet=false;
 const FACT=['Neon braid, big headphones, one metal arm','Silver hair, leather vest, no patience'];
 function store(){
   const guns=tab!=='paint',seen=peek?.g!==undefined?'g'+peek.g:peek?.s!==undefined?'s'+peek.s:'',row=(id,art,a,b,c,on,more='')=>{const mine=has(id),short=c-purse(id);return`<div data-see="${id}" class="${on?'on':''}${mine?'':' no'}${seen===id&&!on?' see':''}">${art}<b>${a}</b><p>${b}</p>${more}<button data-id="${id}" class="${mine?'use':''}"${on||!mine&&short>0?' disabled':''}>${on?'Equipped':mine?'Equip':short>0?`${short} more coins`:`<span class="cn">Buy for ${c}</span>`}</button></div>`};
-  $('store').innerHTML=guns?GUNS.map((x,i)=>row('g'+i,pic(i),x[0],x[1],x[2],i===gun,`<dl>${['Power','Speed','Reach'].map((t,n)=>`<dt>${t}</dt><dd><i style="width:${STAT[i][n]*20}%"></i></dd>`).join('')}</dl>`)).join(''):SKINS.map(([a,c],i)=>row('s'+i,pic(gun,i),a,c?'Recolours every gun you own':'The one you start with',c,i===skin)).join('');
+  $('store').innerHTML=guns?GUNS.map((x,i)=>row('g'+i,pic(i),x[0],x[1],x[2],i===gun,`<dl>${['Power','Speed','Reach'].map((t,n)=>`<dt>${t}</dt><dd><i style="width:${STAT[i][n]*20}%"></i></dd>`).join('')}</dl>`)).join(''):SKINS.map(([a,c,b],i)=>row('s'+i,pic(gun,i),a,b+(c?'. For every gun you own':''),c,i===skin)).join('');
   const see=id=>{const i=+id.slice(1);peek=id[0]==='g'?{g:i}:{s:i};$('store').querySelectorAll('[data-see]').forEach(e=>e.classList.toggle('see',e.dataset.see===id&&!e.classList.contains('on')))};
   $('store').querySelectorAll('[data-see]').forEach(e=>{const f=()=>see(e.dataset.see);e.onpointerenter=f;e.addEventListener('pointerdown',f)});
   $('store').querySelectorAll('button').forEach(e=>e.onclick=()=>{const id=e.dataset.id,i=+id.slice(1),c=id[0]==='g'?GUNS[i][2]:SKINS[i][1];wake();
@@ -1131,7 +1152,7 @@ const guess=()=>{const m=navigator.deviceMemory||8,c=navigator.hardwareConcurren
 let auto=0,most3=3,making=null,topT=0,casting=true,settle=0,rough=0,holdUp=1,upAt=-1e9,keptT=0,keptS=0;
 // The size that worked last time on this level, or a fair first guess.
 const first=()=>{let v=0;try{v=+localStorage['ink3dScale'+lev]}catch{}return v>=.3&&v<=1?v:[0,.62,.58,.62][lev]},least=()=>Math.min([0,9e4,2.3e5,4.4e5][lev],cv.width*cv.height*.4);try{const v=+localStorage.ink3dAuto;if(v>=1&&v<=3)auto=v;most3=+localStorage.ink3dMost||3}catch{}
-const QN=['Auto','Light','Medium','High'];
+const QN=['Auto','Low','Medium','High'];
 function quality(){const q=pick('gfx');lev=q||(auto||=Math.min(most3,guess()));rich=lev===3;cap=[0,3.4e5,coarse?6.5e5:9e5,2.2e6][lev];ceil=1;holdUp=1;scale=first();calmT=0;ema=16;settle=performance.now()+900;$('gfxL').textContent='Graphics'+(q?'':': '+QN[lev]+' picked for this device');
   if(made!==undefined&&made!==kind()&&!making&&!gl.isContextLost()){ready=false;for(const t of [tf,tw,tl,ta])gl.deleteTexture(t);making=setupGL(true).then(()=>{ready=true;making=null;ceil=1;scale=first();calmT=0;ema=16;settle=performance.now()+900;if(made!==kind())quality()}).catch(e=>{making=null;console.error(e);if(lev>1&&!gl.isContextLost()){most3=auto=1;$('q1').checked=true;quality()}})}}
 // Too slow even with a small picture: one level down. Easily fast in the menu: one level up.
@@ -1172,11 +1193,11 @@ function frame(now){
   if(mode!=='paused'){acc=Math.min(acc+dt,50);while(acc>=16.6){tick(now);acc-=16.6667}}
   if(!wait){draw(mode==='paused'||cd>0?0:Math.max(acc,0)/16.6667,now);if(ready&&!gl.isContextLost()){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()}}paint(now);
 }
-window.ink={kicks:()=>[kL,kR],bench:()=>({SHOW,ARM,mm,mt,mr,mp,at4,unrig,spin,unit,hg,g3,bodyOf,moveBody}),kick:(l,q)=>{if(l)kL=1;else kR=1},draw,gunNow:()=>[gun,swapT,kick,slosh,sv,turnX,stride],bodies,move:moveBody,pick:k=>{gun=k},stain:(b,p,r,bl)=>E.ink_stain(...b.g('ink'),...p,0,r,bl,Math.random()),heroOf,play,clip,Net,bank:n=>{if(n!==undefined){wallet.c=n;bank()}return{...wallet}},tally,frame,tick,view,aim:(a,b)=>{yaw=a;pitch=b},res:v=>{scale=v},setNight:v=>{setNight(v);quality()},stats:()=>({ready,lev,auto,chip,scale,ema,fw,fh,mode,locked,noLock,yaw,pitch}),hold:/hold/.test(location.hash)};
+window.ink={bench:()=>({SHOW,ARM,ARS,mm,mt,mr,mp,at4,unrig,spin,unit,hg,g3,bodyOf,moveBody}),kick:(l,q)=>{if(l)shotL=1;else shotR=1},draw,gunNow:()=>[gun,kick,turnX,stride],kicks:()=>mineG?[...bits(mineG.o,6,2)]:[0,0],trigger:v=>{fire=v},gears:()=>({ms:gearMs,physics,view:mineG&&[...bits(mineG.o,0,12)],state:mineG&&[...bits(mineG.s,0,96)]}),level:v=>{physics=v},fired:(a,b)=>{shotR=a;shotL=b},gearOf,gear,bodies,move:moveBody,pick:k=>{gun=k},stain:(b,p,r,bl)=>E.ink_stain(...b.g('ink'),...p,0,r,bl,Math.random()),heroOf,play,clip,Net,bank:n=>{if(n!==undefined){wallet.c=n;bank()}return{...wallet}},tally,frame,tick,view,aim:(a,b)=>{yaw=a;pitch=b},res:v=>{scale=v},setNight:v=>{setNight(v);quality()},stats:()=>({ready,lev,auto,chip,scale,ema,fw,fh,mode,locked,noLock,yaw,pitch}),hold:/hold/.test(location.hash)};
 if(!gl)fail('The browser has switched 3D off, which can happen after a graphics driver stops. Close and reopen the browser or app, then load this page again. If that doesn’t help, turn on hardware acceleration in the browser’s settings.');
 else WebAssembly.instantiate(bytes,{}).then(async({instance})=>{
   E=instance.exports;E.__wasm_call_ctors?.();for(const k in len)P[k]=[E.blood_alloc(len[k]*4,16)>>>0,len[k]];
-  rigP=room(RIGN);scratch=room(24000*13.4|0);quality();await setupGL();begin('menu');setTimeout(()=>cast().catch(e=>console.error(e)).finally(()=>{casting=false;settle=performance.now()+900}),30);lock(false);$('go').textContent='Play with bots';cv.addEventListener('webglcontextlost',()=>{ready=false;mode='menu';hud(false);save('ink3dQ',1);if(Net.on){clearInterval(Net.timer);try{Net.T.leave()}catch{}Net.on=false}if(locked)document.exitPointerLock();fail('The graphics driver stopped the 3D view. Close and reopen the browser or app, then load this page again. It will start with Light graphics.')});
+  rigP=room(RIGN);scratch=room(24000*13.4|0);quality();await Promise.all([setupGL(),unpackGuns()]);for(let i=0;i<GUNS.length;i++)ARM?.hands(i,hero?1:2);rack();begin('menu');setTimeout(()=>cast().catch(e=>console.error(e)).finally(()=>{casting=false;settle=performance.now()+900}),30);lock(false);$('go').textContent='Play with bots';cv.addEventListener('webglcontextlost',()=>{ready=false;mode='menu';hud(false);save('ink3dQ',1);if(Net.on){clearInterval(Net.timer);try{Net.T.leave()}catch{}Net.on=false}if(locked)document.exitPointerLock();fail('The graphics driver stopped the 3D view. Close and reopen the browser or app, then load this page again. It will start with Light graphics.')});
   for(let i=0;i<500;i++){input();step()}
   quality();
   if(!window.ink.hold)requestAnimationFrame(t=>{last=t;frame(t)});window.ink.ready=true;

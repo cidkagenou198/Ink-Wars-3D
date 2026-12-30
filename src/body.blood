@@ -50,6 +50,10 @@ pub const W_POST: u64 = 14
 pub const W_STYLE: u64 = 15
 /// 1 while they look through the scope.
 pub const W_AIM: u64 = 16
+/// For soft motion: height off the floor in metres, how much of it (0 is off), 1 to start again from rest.
+pub const W_HIGH: u64 = 17
+pub const W_SOFT: u64 = 18
+pub const W_FRESH: u64 = 19
 /// Yard units in a metre.
 pub const METRE: f32 = 5.6
 
@@ -148,7 +152,8 @@ pub fn feel(mut s: [f32], w: [f32]) {
         if w[W_HAND] > 0.5 { s[S_KL] = 1.0 }
         if w[W_HAND] < 0.5 || w[W_HAND] > 1.5 { s[S_KR] = 1.0 }
     }
-    s[S_KICK] *= std.f32.exp(dt * -13.0)
+    let motion_id = std.num.min(w[W_GUN].to_u64(), 5)
+    s[S_KICK] *= std.f32.exp(dt * -1.0 * GUN_RETURN[motion_id])
     s[S_KL] *= std.f32.exp(dt * -11.0)
     s[S_KR] *= std.f32.exp(dt * -11.0)
     s[S_HURT] = above(w[W_FLASH], s[S_HURT] * std.f32.exp(dt * -9.0))
@@ -298,13 +303,13 @@ priv fn finger(i: u64, fist: f32, t: f32) -> f32 {
 
 /// Matrices for bones `from` to `to`, parents first. Bones past the 22nd turn about their own hinge lines.
 priv fn build(s: [f32], joint: [f32], parent: [u32], a: [f32], curl: [f32], mut m: [f32], from: u64, to: u64) {
-    let count = parent.len()
+    let count = joint.len() / 3
     let b = from
     while b < to {
         let o = b * 12
         let l: [f32; 12] = [0.0; 12]
         if b >= SPINE {
-            let h = (count + b - SPINE) * 3
+            let h = (count - 20 + b - SPINE) * 3
             let g = curl[b - SPINE]
             let c = std.f32.cos(g)
             let n = std.f32.sin(g)
@@ -440,7 +445,7 @@ priv fn mix(a: V3, b: V3, t: f32) -> V3 { plus(times(a, 1.0 - t), times(b, t)) }
 priv fn toward(right: V3, front: V3, a: V3) -> V3 { plus(plus(times(right, a.x), v3(0.0, a.y, 0.0)), times(front, a.z)) }
 
 /// The whole body for this moment. `o` is the gun's reload rig; its own matrix goes to o[94].
-pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], mut m: [f32], mut o: [f32], small: f32) {
+pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], mut m: [f32], mut o: [f32], mut c: [f32], small: f32) {
     stance(s, w, mut a)
     let curl: [f32; 20] = [0.0; 20]
     let bone: u64 = 0
@@ -466,6 +471,8 @@ pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], m
         m[b * 12 + 7] += lift
         b += 1
     }
+    // Only for models that have the two extra bones.
+    if parent.len() > SPINE + 20 { settle_late(mut c, joint, mut m, w[W_DT], w[W_HIGH], w[W_SOFT] * (1.0 - die), w[W_FRESH]) }
     let gun = std.num.min(w[W_GUN].to_u64(), 5)
     reload(mut o, gun, w[W_LOAD], 0.1)
     if gun == 4 && w[W_LOAD] <= 0.0 { kickback(mut o, s[S_KL], s[S_KR]) }
@@ -476,7 +483,7 @@ pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], m
     let size = CARRY[e + 3] * (if small < 0.95 { small } else { 0.93 })
     let wide: f32 = if gun == 4 { 0.0 } else { if gun == 2 { 0.028 } else { 0.034 + 0.018 * big } }
     let th = s[S_TURN]
-    let pit = s[S_PITCH] + s[S_KICK] * (if gun == 2 { 0.16 } else { 0.07 }) - 0.30 * std.f32.sin(s[S_LAND] * 3.14159) * 0.4
+    let pit = s[S_PITCH] + s[S_KICK] * GUN_LIFT[gun] - 0.30 * std.f32.sin(s[S_LAND] * 3.14159) * 0.4
     let sp = std.f32.sin(pit)
     let cp = std.f32.cos(pit)
     let st = std.f32.sin(th)
@@ -485,8 +492,17 @@ pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], m
     let up = v3(0.0 - st * sp, cp, 0.0 - ct * sp)
     let right = v3(0.0 - ct, 0.0, st)
     let shoulder = through(m, 120, place(joint, 11))
-    let back = CARRY[e + 2] * small + wide * 0.35 - s[S_KICK] * (if gun == 2 { 0.09 } else { 0.035 })
+    let back = CARRY[e + 2] * small + wide * 0.35 - s[S_KICK] * GUN_PUSH[gun]
     let at = plus(shoulder, plus(times(right, wide - CARRY[e]), plus(times(up, CARRY[e + 1]), times(ahead, back))))
+    // The grip moves before both hands are solved, so they stay on it. It fades out into a reload, and back in, so nothing jumps.
+    if s[S_RUN] > 0.001 {
+        let f = w[W_LOAD]
+        let quiet: f32 = if f <= 0.0 { 1.0 } else { below(ease(1.0 - f / 0.08) + ease((f - 0.92) / 0.08), 1.0) }
+        let stride_wave = std.f32.sin(s[S_PHASE])
+        let drift_m = GUN_DRIFT[gun] * s[S_RUN] * (1.0 - s[S_AIR]) * (1.0 - s[S_AIM]) * (1.0 - s[S_STYLE]) * (1.0 - die) * quiet
+        let rise_m = drift_m * (0.5 - stride_wave * stride_wave)
+        at = plus(at, plus(times(right, drift_m * stride_wave), times(up, rise_m)))
+    }
     // The cannon sits on the shoulder, so it is kept off the head and the headphones.
     let off = if gun == 2 { if big > 0.5 { v3(0.03, 0.0, 0.02) } else { v3(0.02, -0.035, 0.03) } } else { v3(0.0, 0.0, 0.0) }
     at = plus(at, plus(times(ahead, off.x), plus(times(up, off.y), times(right, off.z))))
@@ -494,7 +510,7 @@ pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], m
         // The eyepiece comes to the right eye, a hand's breadth away; the kick pushes it closer.
         let eye = through(m, 60, plus(place(joint, 5), if big > 0.5 { v3(-0.034, 0.067, 0.098) } else { v3(-0.033, 0.055, 0.094) }))
         let lens = plus(eye, plus(times(right, EYE.x), times(ahead, EYE.z - 0.03 * s[S_KICK])))
-        let to = plus(lens, plus(times(ahead, 0.171 * size), times(up, EYE.y - 1.724 * size)))
+        let to = plus(lens, plus(times(ahead, 0.500 * size), times(up, EYE.y - 1.830 * size)))
         at = mix(at, to, ease(s[S_AIM]) * (1.0 - die))
     }
     let out = right
@@ -619,7 +635,7 @@ pub fn body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], m
         reach(joint, mut m, 11, 36, plus(grips, times(right, 0.20)), plus(right, v3(0.0, -0.7, 0.0)), plus(level, v3(0.0, 0.3, 0.0)), v3(0.0, -1.0, 0.0))
         reach(joint, mut m, 7, 26, plus(grips, times(right, -0.20)), plus(times(right, -1.0), v3(0.0, -0.7, 0.0)), plus(level, v3(0.0, 0.3, 0.0)), v3(0.0, -1.0, 0.0))
     }
-    build(s, joint, parent, a, curl, mut m, SPINE, parent.len())
+    build(s, joint, parent, a, curl, mut m, SPINE, SPINE + 20)
 }
 
 // ---- Ink on the body ----

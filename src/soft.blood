@@ -1,0 +1,155 @@
+/// Soft motion: two extra bones that some models have, which follow the body a moment late, so that what is skinned to them
+/// settles after a step or a landing instead of stopping dead.
+///
+/// The pose is only known once per picture, so the speed of the body is spread over the steps in between; that makes it look
+/// the same at 30, 60 and 120 pictures a second. Height is the only thing read: nothing here touches the match, and nothing
+/// is sent to other players.
+///
+/// `c` is LAGS numbers for one character: time left over, seen, speed now and at the last picture (L, R),
+/// height before (L, R), speed that is followed (L, R), offset (L, R), its speed (L, R).
+namespace ink
+
+pub const LAGS: u64 = 14
+const TICK: f32 = 0.0083333333
+const STEPS: u64 = 6
+const STIFF: f32 = 0.75
+const DAMP: f32 = 0.60
+/// Metres. Never more than this, whatever happens.
+pub const FAR_OUT: f32 = 0.015
+const FROM: u64 = 3
+const FIRST: u64 = 42
+
+/// After the pose, before the arms. `high` is how far off the floor they are, in metres; `gain` 0 to 1;
+/// `fresh` above 0 on a spawn, a jump to another place, or when pictures were skipped.
+pub fn settle_late(mut c: [f32], joint: [f32], mut m: [f32], dt: f32, high: f32, gain: f32, fresh: f32) {
+    let amount = below(above(gain, 0.0), 1.0)
+    let i: u64 = 0
+    while i < 2 {
+        for k in 0..12u64 { m[(FIRST + i) * 12 + k] = m[FROM * 12 + k] }
+        i += 1
+    }
+    let y: [f32; 2] = [0.0, 0.0]
+    i = 0
+    while i < 2 {
+        let j = (FIRST + i) * 3
+        y[i] = through(m, FROM * 12, v3(joint[j], joint[j + 1], joint[j + 2])).y + high
+        i += 1
+    }
+    let jumped = dt > 0.0 && (std.f32.abs(y[0] - c[6]) > 20.0 * dt + 0.05 || std.f32.abs(y[1] - c[7]) > 20.0 * dt + 0.05)
+    if amount <= 0.0 || fresh > 0.0 || c[1] < 0.5 || dt > 0.12 || jumped {
+        for k in 0..LAGS { c[k] = 0.0 }
+        c[1] = if amount > 0.0 { 1.0 } else { 0.0 }
+        c[6] = y[0]
+        c[7] = y[1]
+        return
+    }
+    if dt > 0.0 {
+        let soft = 1.0 - std.f32.exp(dt * -45.0)
+        i = 0
+        while i < 2 {
+            c[2 + i] += ((y[i] - c[6 + i]) / dt - c[2 + i]) * soft
+            c[6 + i] = y[i]
+            i += 1
+        }
+    }
+    c[0] += dt
+    let n = (c[0] / TICK + 0.0005).to_u64()
+    c[0] = above(c[0] - n.to_f32() * TICK, 0.0)
+    if n > STEPS { n = STEPS }
+    let omega: f32 = 18.0 + 25.0 * STIFF
+    let s: u64 = 0
+    while s < n {
+        i = 0
+        while i < 2 {
+            // Halfway between the last picture and this one, step by step.
+            let to = c[4 + i] + (c[2 + i] - c[4 + i]) * (s + 1).to_f32() / n.to_f32()
+            let acc = below(above((to - c[8 + i]) / TICK, -46.0), 46.0)
+            c[8 + i] += acc * TICK
+            let force = -0.44 * acc - omega * omega * c[10 + i] - 2.0 * DAMP * omega * c[12 + i]
+            let v = c[12 + i] + force * TICK
+            let next = c[10 + i] + v * TICK
+            let kept = below(above(next, 0.0 - FAR_OUT), FAR_OUT)
+            c[10 + i] = kept
+            c[12 + i] = if next == kept { v } else { 0.0 }
+            i += 1
+        }
+        s += 1
+    }
+    if n > 0 {
+        c[4] = c[2]
+        c[5] = c[3]
+    }
+    i = 0
+    while i < 2 {
+        let x = below(above(c[10 + i] + c[12 + i] * c[0], 0.0 - FAR_OUT), FAR_OUT)
+        m[(FIRST + i) * 12 + 7] += x * amount
+        i += 1
+    }
+}
+
+/// Walks, runs, jumps and lands at so many pictures a second. Gives the lowest and highest offset after `skip` seconds.
+priv fn outing(fps: u64, how: u64, mut o: [f32]) {
+    let c: [f32; 14] = [0.0; 14]
+    let joint: [f32; 132] = [0.0; 132]
+    let m: [f32; 528] = [0.0; 528]
+    m[36] = 1.0
+    m[41] = 1.0
+    m[46] = 1.0
+    o[0] = 0.0
+    o[1] = 0.0
+    let dt = 1.0 / fps.to_f32()
+    for k in 0..(fps * 3) {
+        let t = k.to_f32() * dt
+        let y: f32 = 1.28
+        if how == 0 { y += 0.018 * std.f32.sin(t * 11.0) }
+        if how == 1 { y += 0.035 * std.f32.sin(t * 19.0) }
+        if how == 2 && t > 1.0 && t < 1.7 {
+            let q = t - 1.0
+            y += above(10.7 * q - 16.0 * q * q, 0.0)
+        }
+        settle_late(mut c, joint, mut m, dt, y, 1.0, 0.0)
+        let x = m[42 * 12 + 7]
+        assert std.f32.abs(x) <= FAR_OUT + 0.00001
+        o[0] = below(o[0], x)
+        o[1] = above(o[1], x)
+        o[2] = x
+    }
+}
+
+test "walking, running and jumping look the same at 30, 60 and 120 pictures a second, never past 1.5 cm" {
+    let a: [f32; 3] = [0.0; 3]
+    let b: [f32; 3] = [0.0; 3]
+    let d: [f32; 3] = [0.0; 3]
+    for how in 0..3u64 {
+        outing(30, how, mut a)
+        outing(60, how, mut b)
+        outing(120, how, mut d)
+        assert d[1] > 0.0005 && d[0] < -0.0005
+        for k in 0..2u64 {
+            assert std.f32.abs(a[k] - d[k]) < 0.0045
+            assert std.f32.abs(b[k] - d[k]) < 0.0025
+        }
+        // After a landing it settles.
+        if how == 2 { assert std.f32.abs(d[2]) < 0.0003 && std.f32.abs(a[2]) < 0.0003 }
+    }
+}
+
+test "a new place, a stall or the switch turned off puts it back at once" {
+    let c: [f32; 14] = [0.0; 14]
+    let joint: [f32; 132] = [0.0; 132]
+    let m: [f32; 528] = [0.0; 528]
+    for k in 0..60u64 { settle_late(mut c, joint, mut m, 0.0166667, 1.0 + 0.05 * std.f32.sin(k.to_f32() * 0.4), 0.65, 0.0) }
+    assert std.f32.abs(c[10]) > 0.0001
+    let q = c.clone()
+    settle_late(mut c, joint, mut m, 0.0166667, 9.0, 0.65, 0.0)
+    assert c[10] == 0.0 && m[42 * 12 + 7] == 0.0
+    c = q.clone()
+    settle_late(mut c, joint, mut m, 0.5, 1.0, 0.65, 0.0)
+    assert c[10] == 0.0
+    c = q.clone()
+    settle_late(mut c, joint, mut m, 0.0166667, 1.0, 0.65, 1.0)
+    assert c[10] == 0.0
+    c = q
+    settle_late(mut c, joint, mut m, 0.0166667, 1.0, 0.0, 0.0)
+    assert c[10] == 0.0 && m[43 * 12 + 7] == 0.0
+}

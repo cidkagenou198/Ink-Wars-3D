@@ -64,11 +64,15 @@ pub fn ink_reload(mut o: [f32], gun: u32, f: f32, low: f32, left: f32, right: f3
     if gun == 4 && (f <= 0.0 || f >= 1.0) { kickback(mut o, left, right) }
 }
 
+/// Everything that moves on one gun: see motion.blood.
+@export("ink_weapon")
+pub fn ink_weapon(mut s: [f32], w: [f32], mut o: [f32], mut out: [f32]) { weapon(mut s, w, mut o, mut out) }
+
 /// Moves one character's bones and gun.
 @export("ink_body")
-pub fn ink_body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], mut m: [f32], mut o: [f32], small: f32) {
+pub fn ink_body(mut s: [f32], w: [f32], joint: [f32], parent: [u32], mut a: [f32], mut m: [f32], mut o: [f32], mut c: [f32], small: f32) {
     feel(mut s, w)
-    body(mut s, w, joint, parent, mut a, mut m, mut o, small)
+    body(mut s, w, joint, parent, mut a, mut m, mut o, mut c, small)
 }
 
 /// Puts the cloth and hair where the body is, with no swing left in them.
@@ -169,7 +173,8 @@ pub fn root(flag: u32) -> u32 {
         ink_sound(mut g, 0, 0, 0, 1.0)
         ink_beat(0, 0.0, 0.0)
         ink_reload(mut g, 0, 0.0, 0.0, 0.0, 0.0)
-        ink_body(mut g, z, z, n, mut u, mut v, mut p, 1.0)
+        ink_weapon(mut g, z, mut u, mut v)
+        ink_body(mut g, z, z, n, mut u, mut v, mut p, mut a, 1.0)
         ink_settle(z, z, n, z, z, mut g, mut u, mut v, mut p, mut a)
         ink_cloth(z, z, z, z, z, z, n, z, mut g, mut u, mut v, mut p, mut a, z, z, n, n, z, z, 0, 1)
         ink_drape(z, z, n, z, mut g, mut u, z, n, n, z, mut v)
