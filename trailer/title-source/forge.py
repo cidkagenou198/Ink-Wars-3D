@@ -1,0 +1,133 @@
+"""Rebuild the INK WARS title in a clean background Blender session."""
+import bpy as b,bmesh,sys
+from math import *
+from mathutils import Vector,geometry,Matrix
+from pathlib import Path
+D=Path(__file__).resolve().parent/'build'
+D.mkdir(exist_ok=True)
+b.ops.wm.read_factory_settings(use_empty=True)
+sc=b.context.scene
+sc.render.engine='CYCLES';sc.cycles.samples=6;sc.cycles.use_denoising=True
+sc.cycles.max_bounces=4
+try:
+ pref=b.context.preferences.addons['cycles'].preferences;pref.compute_device_type='OPTIX';ds=pref.get_devices_for_type('OPTIX')
+ for dev in ds:dev.use=dev.type=='OPTIX'
+ if any(dev.use for dev in ds):sc.cycles.device='GPU'
+except:pass
+sc.render.resolution_percentage=100;sc.render.film_transparent=True
+sc.view_settings.view_transform='Standard'
+sc.world=b.data.worlds.new('Midnight steel');sc.world.use_nodes=True;sc.world.node_tree.nodes['Background'].inputs[0].default_value=(.071,.087,.115,1)
+im=b.data.images.load(str(D.parent/'reference.webp'));im.pack();print('plate',list(im.size),flush=True)
+def mat(name,c,metal=.0,rough=.32,art=None,glow=0,grain=0):
+ m=b.data.materials.new(name);m.diffuse_color=(*c,1);m.use_nodes=True;nt=m.node_tree;p=nt.nodes.get('Principled BSDF');p.location=(180,0)
+ p.inputs['Base Color'].default_value=(*c,1);p.inputs['Metallic'].default_value=metal;p.inputs['Roughness'].default_value=rough
+ if art:
+  tex=nt.nodes.new('ShaderNodeTexImage');tex.image=im;tex.location=(-650,160);tex.extension='EXTEND'
+  mix=nt.nodes.new('ShaderNodeMixRGB');mix.location=(-180,160);mix.inputs[0].default_value=art;mix.inputs[1].default_value=(*c,1)
+  nt.links.new(tex.outputs[0],mix.inputs[2]);nt.links.new(mix.outputs[0],p.inputs[0])
+  if glow:nt.links.new(tex.outputs[0],p.inputs['Emission Color'])
+ elif glow:p.inputs['Emission Color'].default_value=(*c,1)
+ p.inputs['Emission Strength'].default_value=glow
+ if grain:
+  noise=nt.nodes.new('ShaderNodeTexNoise');noise.location=(-600,-250);noise.inputs['Scale'].default_value=grain;noise.inputs['Detail'].default_value=3
+  bump=nt.nodes.new('ShaderNodeBump');bump.location=(-160,-280);bump.inputs['Strength'].default_value=.28;bump.inputs['Distance'].default_value=.002
+  nt.links.new(noise.outputs[0],bump.inputs['Height']);nt.links.new(bump.outputs[0],p.inputs['Normal'])
+ return m
+iron=mat('01 / Cast gunmetal',(.072,.082,.098),.87,.34,grain=88)
+edge=mat('02 / Polished nickel',(.48,.424,.363),.89,.255,grain=52)
+trim=mat('03 / Bronze oxide',(.245,.108,.044),.81,.33,grain=48)
+shadow=mat('04 / Gasket',(.009,.012,.02),.27,.38)
+steel=mat('05 / Tempered steel',(.2,.193,.185),.82,.315,grain=42)
+frame=mat('06 / Patinated bezel',(.255,.205,.168),.71,.34,.76,.28,67)
+plate=mat('07 / Riveted plates',(.19,.139,.11),.71,.36,.86,.32,46)
+glass=mat('08 / Smoky glass reflections',(.018,.026,.049),.48,.216,.95,.68)
+orange=mat('09 / Tangerine ink',(.72,.09,.001),.27,.235,.99,.66)
+blue=mat('10 / Cobalt ink',(.009,.09,.9),.27,.235,.99,.76)
+fire=mat('11 / Amber drops',(.96,.109,.002),.43,.16,glow=.28)
+water=mat('12 / Azure drops',(.006,.06,.68),.45,.15,glow=.31)
+inkedge=[mat('Hot glass',(.39,.048,.002),.42,.2,glow=.45),mat('Cold glass',(.005,.055,.39),.42,.2,glow=.46)]
+S=.005
+def P(x,y,z):return Vector(((x-1024)*S,(256-y)*S,z*S))
+def group(n):
+ global C,parent
+ C=b.data.collections.new(n);sc.collection.children.link(C);parent=None
+def obj(n,data):
+ o=b.data.objects.new(n,data);C.objects.link(o)
+ if parent:o.parent=parent
+ return o
+def me(n,V,F,m,bev=0,flat=False):
+ data=b.data.meshes.new(n);data.from_pydata(V,[],F);data.update()
+ o=obj(n,data);data.materials.append(m)
+ bm=bmesh.new();bm.from_mesh(data);bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+ if not flat:
+  for f in bm.faces:f.smooth=True
+  for e in bm.edges:
+   if e.calc_face_angle(0)>.65:e.smooth=False
+ bm.to_mesh(data);bm.free();data.update()
+ if m in [plate,glass,frame,blue,orange]:
+  uv=data.uv_layers.new()
+  for i,l in enumerate(data.loops):
+   x,y,z=data.vertices[l.vertex_index].co;uv.data[i].uv=(.5+x/(2048*S),.5+y/(512*S))
+ if bev:
+  q=o.modifiers.new('Rolled edges','BEVEL');q.width=bev*S;q.segments=3;q.harden_normals=True;q.limit_method='ANGLE';q.angle_limit=.52
+  q=o.modifiers.new('Face highlights','WEIGHTED_NORMAL');q.keep_sharp=True
+ return o
+def seq(*pts):
+ v=[pts[0]]
+ for p in pts[1:]:
+  if len(p)==2:v.append(p);continue
+  a=Vector(v[-1]);c=Vector(p[:2]);d=Vector(p[2:4]);e=Vector(p[4:6])
+  for i in range(1,17):
+   t=i/16;u=1-t;v.append(tuple(a*u**3+c*3*t*u**2+d*3*t*t*u+e*t**3))
+ return v
+def winding(L):
+ return sum(a[0]*c[1]-a[1]*c[0] for a,c in zip(L,L[1:]+L[:1]))
+def inset(L,k):
+ V=list(map(Vector,L));R=[]
+ for i,a in enumerate(V):
+  p=(a-V[i-1]).normalized();q=(V[(i+1)%len(V)]-a).normalized()
+  u=(p+q)/max(.25,1+p.dot(q));R.append(tuple(a+k*Vector((-u.y,u.x))))
+ for j in range(len(R)):
+  a=Vector(R[j]);p=Vector(R[j-1]);u=V[j]-V[j-1]
+  if (a-p).dot(u)<0:
+   mid=(p+a)*.5;R[j]=tuple(mid+u.normalized()*.22);R[j-1]=tuple(mid-u.normalized()*.22)
+ return R
+def solid(n,L,z0,z1,m,bev=0,holes=[]):
+ paths=[L]+holes
+ ps=[l if (winding(l)>0)==(i==0) else l[::-1] for i,l in enumerate(paths)]
+ loops=[[P(x,y,z0) for x,y in l] for l in ps];V=sum(loops,[]);N=len(V)
+ tri=geometry.tessellate_polygon(loops)
+ if not isinstance(tri[0][0],int):
+  ix={tuple(p):i for i,p in enumerate(V)};tri=[tuple(ix[tuple(p)] for p in f) for f in tri]
+ F=list(tri)+[tuple(i+N for i in f) for f in tri];base=0
+ for l in loops:
+  for j in range(len(l)):
+   i=base+j;k=base+(j+1)%len(l);F.append((i,k,k+N,i+N))
+  base+=len(l)
+ return me(n,V+[p+Vector((0,0,(z1-z0)*S)) for p in V],F,m,bev,True)
+def band(n,L,z0,z1,m,bv,th):
+ return solid(n,L,z0,z1,m,bv,[inset(L,th)]) if winding(L)>0 else solid(n,inset(L,th),z0,z1,m,bv,[L])
+letters=[
+([(181,124),(253,124),(249,381),(173,381)],[]),
+([(344,115),(398,115),(483,272),(490,275),(493,115),(551,115),(549,389),(486,389),(406,232),(399,232),(394,388),(334,388)],[]),
+([(615,114),(667,114),(667,230),(677,234),(765,116),(822,116),(739,237),(827,388),(763,388),(701,277),(694,277),(666,311),(666,387),(610,387)],[]),
+([(939,114),(1002,114),(1036,283),(1043,283),(1087,115),(1132,115),(1172,283),(1179,283),(1219,114),(1277,114),(1208,389),(1146,389),(1112,240),(1105,240),(1068,389),(1011,389)],[]),
+([(1267,388),(1342,115),(1424,115),(1490,387),(1432,387),(1419,335),(1341,335),(1325,388)], [[(1349,299),(1416,299),(1384,174),(1378,174)]]),
+(seq((1533,106),(1634,106),(1695,106,1718,137,1718,191),(1718,231,1699,251,1672,263),(1731,388),(1671,388),(1620,272),(1590,272),(1593,388),(1536,388)),[seq((1589,145),(1589,242),(1625,242),(1654,242,1665,222,1665,192),(1665,160,1653,145,1624,145))]),
+(seq((1958,174),(1907,174),(1906,151,1894,142,1869,142),(1849,142,1830,151,1830,174),(1830,226,1979,220,1979,322),(1979,377,1931,402,1871,402),(1809,402,1769,375,1769,320),(1825,320),(1825,351,1845,363,1876,363),(1901,363,1919,351,1919,328),(1919,269,1769,283,1769,177),(1769,125,1811,102,1868,102),(1927,102,1958,133,1958,174))[:-1],[])]
+for i,(L,H) in enumerate(letters):
+ char='INKWARS'[i];group('%02d   /   %s'%(i+1,char));parent=obj('Letter '+char,None);parent.empty_display_size=.1
+ if winding(L)<0:L=L[::-1]
+ H=[l[::-1] if winding(l)>0 else l for l in H]
+ out=inset(L,-15);inn=[inset(l,-15) for l in H]
+ solid('Deep casing '+char,out,-81,-15,iron,2.6,inn)
+ solid('Back plate '+char,inset(L,-11),-86,-78,steel,1.8,[inset(l,-11) for l in H])
+ print('formed',char,flush=True)
+b.context.preferences.filepaths.save_version=0
+b.context.view_layer.update()
+def save():
+ cam.rotation_mode='YXZ';cam.location=(0,0,15);cam.rotation_euler=(0,0,0);cam.data.ortho_scale=10.62
+ sc.cycles.samples=32;sc.render.resolution_x=4096;sc.render.resolution_y=1120;sc.render.filepath='//renders/InkWars_'
+ sc.render.image_settings.color_mode='RGBA';sc.render.image_settings.color_depth='16'
+ b.ops.wm.save_as_mainfile(filepath=str(D/'InkWars-Title.blend'),compress=True)
+save()
