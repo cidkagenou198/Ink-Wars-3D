@@ -120,8 +120,16 @@ for i,(L,H) in enumerate(letters):
  if winding(L)<0:L=L[::-1]
  H=[l[::-1] if winding(l)>0 else l for l in H]
  out=inset(L,-15);inn=[inset(l,-15) for l in H]
+ solid('Rib / aft',inset(L,-16),-74,-69,steel,1,[inset(l,-16) for l in H])
+ solid('Rib / forward',inset(L,-16),-29,-25,steel,1,[inset(l,-16) for l in H])
  solid('Deep casing '+char,out,-81,-15,iron,2.6,inn)
  solid('Back plate '+char,inset(L,-11),-86,-78,steel,1.8,[inset(l,-11) for l in H])
+ for ring in [L]+H:
+  band('Steel channel',inset(ring,-15),-17,4,frame,1.6,16)
+  band('Lip / brushed',inset(ring,-15.4),1,5.3,edge,.74,2.6)
+  band('Inner seal',inset(ring,-2.3),0,5,shadow,.7,3.3)
+  band('Glass edge',inset(ring,.8),-.5,3.2,frame,.5,2.3)
+ solid('Smoked glass '+char,L,-16,0,glass,.75,H)
  print('formed',char,flush=True)
 b.context.preferences.filepaths.save_version=0
 b.context.view_layer.update()
