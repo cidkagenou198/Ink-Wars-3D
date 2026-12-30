@@ -11,6 +11,7 @@
 /// Control 0 is the person here, 1 to 3 a computer player, 9 a player simulated on another machine:
 /// the host writes that one's place and aim into `g`, adds its shots with `remote_shot`, and its own
 /// machine decides when it is hit.
+/// Control 8 is an empty seat: nobody is there, and nobody comes back to it.
 /// Fire 2 means reload. Burst 2 means get on or off an ink cannon.
 /// `q` says what is under each floor cell: 0 floor, 1 to 10 a box top, 99 the outer wall.
 /// `wa` and `wb` are the wall paint, unrolled: outer walls in rows 0-23, box sides in rows 24-47.
@@ -80,6 +81,7 @@ pub const HAND: u64 = 33
 pub const AIM: u64 = 34
 pub const LOG: u64 = 1192
 pub const AWAY: f32 = 9.0
+pub const EMPTY: f32 = 8.0
 
 pub const GIRTH: f32 = 4.2
 pub const FALL: f32 = 0.05
@@ -974,6 +976,18 @@ pub fn step_match(mut g: [f32], mut s: [u32], inp: [f32], mut u: [f32], mut v: [
         let o = PL + k * PS
         let side: f32 = team(k).to_f32()
         g[o + CTRL] = inp[k * 8 + 7]
+        if g[o + CTRL] == EMPTY {
+            // Held just out of the match: every rule already leaves people alone who are waiting to come back.
+            g[o + GONE] = 181.0
+            g[o + SEAT] = 0.0
+            g[o + LOAD] = 0.0
+            g[o + BURST] = 0.0
+            g[o + FLASH] = 0.0
+            g[o + VX] = 0.0
+            g[o + VZ] = 0.0
+            g[o + UP] = 0.0
+            g[o + VUP] = 0.0
+        }
         if g[o + CTRL] == AWAY {
             g[o + FLASH] *= 0.88
             if g[o + GONE] <= 0.0 && g[o + UP] < 1.0 {
@@ -1515,7 +1529,8 @@ pub fn pack(a: [f32], b: [f32], u: [f32], v: [f32], mut out: [f32], wa: [f32], w
 }
 
 /// Plays a match between computer players. Returns the painted share, or -1 if anyone got out.
-priv fn play(steps: u64, level: f32, first: u64) -> f32 {
+/// `full` is how many of the four seats on each side are taken.
+priv fn play(steps: u64, level: f32, first: u64, full: u64) -> f32 {
     let n: u64 = 208 * 288
     let g = Vec.filled<f32>(2040, 0.0)
     let s = Vec.filled<u32>(16, 0)
@@ -1533,7 +1548,7 @@ priv fn play(steps: u64, level: f32, first: u64) -> f32 {
     let inp: [f32; 64] = [0.0; 64]
     let k: u64 = 0
     while k < PEOPLE {
-        inp[k * 8 + 7] = level
+        inp[k * 8 + 7] = if k % 4 < full { level } else { EMPTY }
         k += 1
     }
     k = 0
@@ -1549,6 +1564,7 @@ priv fn play(steps: u64, level: f32, first: u64) -> f32 {
         while k < PEOPLE {
             let o = PL + k * PS
             // Those who are popped lie where they fell, and a box may slide over them.
+            if k % 4 >= full && (g[o + GONE] <= 0.0 || g[o + DEATHS] > 0.0 || g[o + POPS] > 0.0) { return -1.0 }
             if g[o + GONE] > 0.0 {
                 k += 1
                 continue
@@ -1563,10 +1579,16 @@ priv fn play(steps: u64, level: f32, first: u64) -> f32 {
 }
 
 test "computer players paint the yard with all six guns and stay out of the walls and crates" {
-    let share = play(900, 2.0, 0)
+    let share = play(900, 2.0, 0, 4)
     assert share > 0.1
     assert share <= 1.0
-    share = play(900, 2.0, 2)
+    share = play(900, 2.0, 2, 4)
     assert share > 0.1
+    assert share <= 1.0
+}
+
+test "with two on each side the empty seats stay empty and the others still play" {
+    let share = play(900, 2.0, 0, 2)
+    assert share > 0.05
     assert share <= 1.0
 }

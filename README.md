@@ -24,6 +24,7 @@ The game logic, the liquid ink, the bodies, the cloth and every sound are writte
 - A scope on the Synth-Wave
 - A stadium with sliding boxes, lifts, rolling balls and four ink cannons
 - Bots on three levels, and rooms for up to eight players
+- A team editor: one to four a side, add or remove bots, pick their level, gun and character, and name both teams
 - Keyboard and mouse, or touch
 - Low, Medium and High graphics, picked to suit the device
 
@@ -33,6 +34,8 @@ The game logic, the liquid ink, the bodies, the cloth and every sound are writte
 | ![Cyber-Pulse](pictures/cyber-pulse.jpg) | ![Dual Sync](pictures/dual-sync.jpg) | ![Synth-Wave](pictures/synth-wave.jpg) |
 
 ## Play it
+
+Online: https://ink-wars-3d.vercel.app
 
 `docs/` holds the finished game as a website. Serve that folder with any web server, or switch on GitHub Pages for it.
 
