@@ -1,0 +1,1 @@
+cd .; python3 logo.py $1 $2 2>&1 | grep "^frames\|Error\|line"; rm -rf out/$3 out/$3c; BLOODSHOT_TRACE=cpu bloodshot/target/ink_wars --set pack=packs/logo.pack --set fog=0 --set spp=$4 --set bounces=4 --set smooth=0 --set bloom=0.22 --size $5 --scale 1 --stills out/$3 --at $6 2>&1 | tail -1; python3 clean.py out/$3 out/$3c; echo DONE
