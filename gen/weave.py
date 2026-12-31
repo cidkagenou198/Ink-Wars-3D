@@ -158,6 +158,7 @@ exec(open('gen/weave_arsenal.py').read())
 exec(open('gen/weave_soft.py').read())
 exec(open('gen/weave_name.py').read())
 exec(open('gen/weave_team.py').read())
+exec(open('gen/weave_pads.py').read())
 for bad in ("tone(","hiss("):
     assert bad not in s,(bad,s[s.index(bad)-80:s.index(bad)+80])
 open('web/index.src.html','w').write(s)
