@@ -804,7 +804,7 @@ priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], q: [f32], nx: u64,
     if step % 12 == 0 {
         let old = g[o + FOE]
         g[o + FOE] = -1.0
-        let near: f32 = 24.0 + level * 14.0
+        let near: f32 = 20.0 + level * 13.5
         let j: u64 = 0
         while j < PEOPLE {
             let e = PL + j * PS
@@ -825,10 +825,10 @@ priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], q: [f32], nx: u64,
             j += 1
         }
         // A moment to notice somebody new.
-        if g[o + FOE] >= 0.0 && old != g[o + FOE] { g[o + CD] = std.num.max(g[o + CD], grade(level, 45.0, 28.0, 10.0)) }
+        if g[o + FOE] >= 0.0 && old != g[o + FOE] { g[o + CD] = std.num.max(g[o + CD], grade(level, 58.0, 35.0, 14.0)) }
     }
     if step % 24 == 0 {
-        let miss = grade(level, 0.62, 0.42, 0.24)
+        let miss = grade(level, 0.78, 0.51, 0.29)
         g[o + ERRY] = (rnd(mut s) - 0.5) * miss
         g[o + ERRP] = (rnd(mut s) - 0.5) * miss * 0.6
         if rnd(mut s) < 0.25 { g[o + STRAFE] = 0.0 - g[o + STRAFE] }
@@ -879,7 +879,7 @@ priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], q: [f32], nx: u64,
     let fight = g[o + FOE] >= 0.0
     g[o + AIM] = 0.0
     // Bots stop for breath in a fight, longer on easy, which leaves an opening.
-    let rest = grade(level, 62.0, 46.0, 24.0).to_u64()
+    let rest = grade(level, 74.0, 53.0, 28.0).to_u64()
     // And while painting, so that they cover ground more slowly.
     let idle = clamp(grade(level, 40.0, 22.0, 0.0), 0.0, 90.0).to_u64()
     let fire = g[o + DRY] < 0.5 && !(fight && (g[3].to_u64() + k * 37) % 110 < rest) && !(!fight && (g[3].to_u64() + k * 53) % 150 < idle)
@@ -913,11 +913,11 @@ priv fn think(mut g: [f32], mut s: [u32], a: [f32], b: [f32], q: [f32], nx: u64,
     } else {
         if rnd(mut s) < 0.010 + 0.010 * level { ride = post_near(g, x, z) < CANNONS }
     }
-    let turn = clamp(grade(level, 0.026, 0.042, 0.070), 0.016, 0.08)
+    let turn = clamp(grade(level, 0.022, 0.037, 0.063), 0.016, 0.08)
     g[o + YAW] = wrap(g[o + YAW] + clamp(wrap(yaw - g[o + YAW]), 0.0 - turn, turn))
     g[o + PITCH] += clamp(pitch - g[o + PITCH], 0.0 - turn, turn)
     let n = std.f32.sqrt(mx * mx + mz * mz) + 0.01
-    let speed = clamp(grade(level, 0.55, 0.70, 0.88), 0.4, 0.92)
+    let speed = clamp(grade(level, 0.50, 0.66, 0.85), 0.4, 0.92)
     let moved = std.f32.abs(g[o + VX]) + std.f32.abs(g[o + VZ])
     let jump = false
     if moved < 0.16 { g[o + STUCK] += 1.0 } else { g[o + STUCK] *= 0.9 }

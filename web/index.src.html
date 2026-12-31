@@ -966,7 +966,7 @@ for(const t of [cv,$('tf'),$('tf2')]){t.addEventListener('pointermove',drag);t.a
 $('tf').addEventListener('pointerdown',e=>{e.preventDefault();own(e,$('tf'));fires.add(e.pointerId);fire=true;aim={id:e.pointerId,x:e.clientX,y:e.clientY,f:true}});$('tf2').addEventListener('pointerdown',e=>{e.preventDefault();own(e,$('tf2'));fires.add(e.pointerId);fire=true});
 $('tz').addEventListener('pointerdown',e=>{e.preventDefault();aimTog=!aimTog});$('tj').addEventListener('pointerdown',e=>{e.preventDefault();jumpQ=8});$('tb').addEventListener('pointerdown',e=>{e.preventDefault();burstQ=8});$('tr').addEventListener('pointerdown',e=>{e.preventDefault();loadQ=8});$('te').addEventListener('pointerdown',e=>{e.preventDefault();rideQ=1});$('tgB').addEventListener('pointerdown',e=>{e.preventDefault();swap(gun+1)});$('tgA').addEventListener('pointerdown',e=>{e.preventDefault();swap(gun-1,-1)});
 document.addEventListener('touchmove',e=>{if(!e.target.closest('#panel')&&e.target.type!=='range')e.preventDefault()},{passive:false});
-const MATE=[2,2.3,2.6]; // how good your bot team mates are on easy, medium and hard
+const MATE=[2.25,2.5,2.75]; // how good your bot team mates are on easy, medium and hard
 let awakeL=null;const buzz=n=>{if(touch)try{navigator.vibrate?.(n)}catch{}};
 // Playing on a phone fills the screen, turns it on its side and keeps it lit, wherever the browser allows that.
 async function bigScreen(){if(!coarse)return;try{const e=document.documentElement;if(!document.fullscreenElement)await(e.requestFullscreen?.({navigationUI:'hide'})??e.webkitRequestFullscreen?.())}catch{}try{await screen.orientation?.lock?.('landscape')}catch{}try{awakeL??=await navigator.wakeLock?.request('screen');awakeL?.addEventListener('release',()=>awakeL=null)}catch{}}

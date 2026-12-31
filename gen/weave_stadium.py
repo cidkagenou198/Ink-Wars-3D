@@ -106,7 +106,7 @@ r("await setupGL();begin('menu')","rich=pick('gfx')===2;await setupGL();begin('m
 r("list.forEach((p,i)=>{moveBody(p.b,p.w,i<(coarse?1:3)&&p.far<120);","list.forEach((p,i)=>{\n    // Far away people move every other picture; only the nearest have cloth that swings.\n    p.b.wait=(p.b.wait||0)+dt;if(!(p.far>75&&!p.w[10]&&(bodyT+p.k)%2)){p.w[11]=Math.min(.05,p.b.wait);p.b.wait=0;moveBody(p.b,p.w,i<(rich?3:coarse?1:2)&&p.far<100)}")
 r("  list.sort((a,b)=>a.far-b.far);","  bodyT++;list.sort((a,b)=>a.far-b.far);")
 r("let hero=0,crewT=0,","let bodyT=0,hero=0,crewT=0,")
-r("const MATE=[2,3,3];","const MATE=[2,2.3,2.6];")
+r("const MATE=[2,3,3];","const MATE=[2.25,2.5,2.75];")
 
 r("lod:p.far>150?2:p.far>62?1:0,","lod:p.far>(rich?140:80)?2:p.far>(rich?60:coarse?0:32)?1:0,")
 r("YARD.draw(p.i,{VP,","YARD.draw(p.i,{lod:p.far>(rich?110:60)?2:p.far>(rich?45:24)?1:0,VP,")
