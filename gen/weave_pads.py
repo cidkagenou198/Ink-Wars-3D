@@ -105,3 +105,11 @@ r("stats:()=>({","pads:()=>({on:padOn,my:padMy,stick:stick&&[stick.x,stick.y],ai
 # Auto picks Low or Medium only; High is for those who choose it. Phones start on Low and go up to Medium when the menu runs smoothly.
 r("most3=3,making","most3=2,making");r("+localStorage.ink3dMost||3","Math.min(2,+localStorage.ink3dMost||2)");r("if(v>=1&&v<=3)auto=v;","if(v>=1&&v<=3)auto=Math.min(2,v);");r("{most3=3;auto=0;save('ink3dMost',3)","{most3=2;auto=0;save('ink3dMost',2)")
 r("auto||=Math.min(most3,guess())","auto||=coarse?1:Math.min(most3,guess())")
+# Playing alone: one button empties every seat that has a bot, the same button brings them back. Friends can still join a room.
+r("crowded=()=>[0,4].every(s=>[0,1,2,3].some(i=>!vacant(s+i)));","crowded=()=>true,alone=()=>[0,1,2,3,4,5,6,7].every(j=>vacant(j)||j===Net.seat),noRival=()=>[0,1,2,3].every(i=>vacant((Net.seat>3?0:4)+i));")
+r('<div id="tn"><input id="tn0"','<button id="solo" aria-pressed="false">Just me, no bots</button><div id="tn"><input id="tn0"')
+r("\n#mi{position","\n#solo{width:100%;min-height:46px;margin:0 0 10px;border-radius:16px 19px 15px 20px;background:var(--well);color:var(--paper);font-weight:800}#solo[aria-pressed=true]{background:var(--sun);color:var(--deep)}#solo[hidden]{display:none}\n#mi{position")
+r("$('go').textContent=crowded()?'Play with bots':'Add a rival first'}};","$('go').textContent=alone()?'Play alone':noRival()?'Play, no rivals':'Play with bots'};soloSay()};\nconst soloSay=()=>{const b=$('solo'),off=rules().s.every(x=>!x.on);b.hidden=!canEdit();b.setAttribute('aria-pressed',off);b.textContent=off?'Bring the bots back':'Just me, no bots'};\n$('solo').onclick=()=>{if(!canEdit())return;const on=rules().s.every(x=>!x.on)?1:0;for(const x of rules().s)x.on=on;sel=-1;saveTeams();soloSay()};")
+r("h?!crowded()?'Add a rival first':at==='over'","h?at==='over'")
+r("$('slots').hidden=!open||!play;$('tmB')","soloSay();$('slots').hidden=!open||!play;$('tmB')")
+r(":h?at==='over'?'Play again':'Start':",":h?at==='over'?'Play again':alone()?'Start alone':'Start':")

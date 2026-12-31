@@ -106,6 +106,7 @@ body.scoped #cross g:not(.x){opacity:0}body.scoped #ring{opacity:0}
 #touch #te{background:none;border:0}#touch #te .sp{position:absolute;inset:-22%;width:144%;height:144%;fill:#ff5a1c;stroke:var(--ink);stroke-width:3.2;z-index:-1}#touch #te{isolation:isolate}#touch #te>span{font-size:.94em}
 #touch #tg{grid-template-columns:auto 1fr auto;place-content:stretch;align-items:stretch;border-radius:22% 20% 23% 19%/46% 42% 48% 44%;height:calc(var(--s)*.44)!important;padding:0;font-size:calc(var(--s)*.088)}#tg button{all:unset;display:grid;place-items:center;width:calc(var(--s)*.25);cursor:pointer}#touch #tg button svg{width:calc(var(--s)*.09);height:calc(var(--s)*.13)}#tg>span{display:grid;place-content:center;justify-items:center;gap:2px;pointer-events:none;min-width:0}#tg b{font-weight:900}#tg .gs{height:calc(var(--s)*.23);width:calc(var(--s)*.48);margin:-2% 0 0}
 #panel #softB,#panel #padE{background:var(--well);color:var(--paper)}#panel #softB[aria-pressed=false]{color:var(--dim)}
+#solo{width:100%;min-height:46px;margin:0 0 10px;border-radius:16px 19px 15px 20px;background:var(--well);color:var(--paper);font-weight:800}#solo[aria-pressed=true]{background:var(--sun);color:var(--deep)}#solo[hidden]{display:none}
 #mi{position:fixed;pointer-events:none;color:var(--ink);box-sizing:border-box;font:900 calc(var(--s)*.115)/1 "M PLUS Rounded 1c",system-ui,sans-serif}#mi b{display:block;text-align:right;margin:0 2% 3px 0;font-weight:900;text-shadow:0 0 3px #fffaf4,0 0 3px #fffaf4,0 0 5px #fffaf4}#mi b i{font-style:normal;font-weight:700;margin-left:.3em}#mi p{display:grid;grid-template-columns:calc(var(--s)*.09) 1fr;gap:4%;align-items:center;margin:0 0 calc(var(--s)*.035)}#mi svg{width:100%;fill:var(--ink)}#mi u{display:block;height:calc(var(--s)*.095);border:max(2px,calc(var(--s)*.014)) solid var(--ink);border-radius:99px;background:#5c2b3c55;overflow:hidden}#mi u i{display:block;height:100%;width:100%;background:#fbe0bd;border-radius:99px}#mk{background:#ff5a1c!important}#mi.low b{color:#c22a00}
 #touch .stick{margin:0;width:auto;height:auto;border:max(2.5px,calc(var(--s)*.022)) solid var(--ink);background:radial-gradient(circle,#ffd43a99 0 57%,#b98d3a 58% 60%,#fffaf499 61%);box-sizing:border-box;pointer-events:none}#touch .stick::after{content:none}#st>svg{position:absolute;inset:0;fill:var(--ink)}#st>i{position:absolute;inset:29%;border-radius:50%;background:#fffaf4;border:max(2.5px,calc(var(--s)*.024)) solid var(--ink);display:grid;place-items:center;transform:translate(var(--x,0),var(--y,0))}#st>i svg{width:62%;fill:var(--ink)}
 body.touch #gauges{display:none}body.touch #pause{position:fixed;width:auto;height:auto;min-width:0;min-height:0;border:max(2.5px,calc(var(--s)*.04)) solid var(--ink);background:#fffaf4d9;box-sizing:border-box}body.touch #pause svg{width:44%;height:44%}body.touch #map{border:max(3px,calc(var(--s)*.035)) solid var(--ink);outline:max(2px,calc(var(--s)*.02)) solid #fffaf4;outline-offset:-1px;border-radius:14% 11% 13% 10%/10% 9% 11% 8%;width:auto;box-sizing:border-box}
@@ -249,7 +250,7 @@ legend,.lab,.fld{color:var(--paper)}.lab input{accent-color:var(--a)}#nm,#jc{bac
  <label class="fld" for="nm" data-in="home code room over" data-tab="play">Your name<input id="nm" maxlength="14" autocomplete="nickname" spellcheck="false" placeholder="Type a name"></label>
  <button id="tmB" aria-expanded="false" hidden></button>
  <div id="tmE" hidden><fieldset id="size"><legend>Players on each team</legend><label><input type="radio" name="size" value="1"><span>1</span></label><label><input type="radio" name="size" value="2"><span>2</span></label><label><input type="radio" name="size" value="3"><span>3</span></label><label><input type="radio" name="size" value="4"><span>4</span></label></fieldset>
- <div id="tn"><input id="tn0" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Orange team" aria-label="Name of your team"><input id="tn1" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Blue team" aria-label="Name of the other team"></div></div>
+ <button id="solo" aria-pressed="false">Just me, no bots</button><div id="tn"><input id="tn0" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Orange team" aria-label="Name of your team"><input id="tn1" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Blue team" aria-label="Name of the other team"></div></div>
  <div id="slots" data-in="home room over" data-tab="play" hidden></div>
  <div id="seat" hidden><b id="seN"></b><fieldset id="seL"><legend>How good</legend></fieldset><fieldset id="seC"><legend>Character</legend></fieldset><label class="fld" for="seG">Gun<select id="seG"></select></label><div class="row"><button id="seR">Remove bot</button><button id="seS">Sit here</button><button id="seD">Done</button></div></div>
  <div id="lo" data-in="home room" data-tab="play"><button data-go="hero"><img id="lof" alt=""><span><b id="lon"></b><small>Change</small></span></button><button data-go="guns"><span id="log"></span><span><b id="lom"></b><small>Change</small></span></button></div>
@@ -834,7 +835,7 @@ const packTeams=t=>t.s.map(x=>x.on|x.lv<<1|x.g+1<<3|x.c+1<<6),readTeams=(a,n)=>(
 let teams=freshTeams();try{const t=JSON.parse(localStorage.ink3dTeams||'null');if(t)teams=readTeams(t.s,t.n)}catch{}
 const rules=()=>!Net.on?teams:Net.pub?FULL:Net.cfg||FULL,person=j=>j===Net.seat||Net.on&&!!Net.r?.seats[j],vacant=j=>!person(j)&&!rules().s[j].on;
 const botLv=(k,j)=>rules().s[j].lv||(Net.on||k>3?level:MATE[level-1]),teamName=i=>rules().n[i]||['Orange team','Blue team'][i===(Net.seat>3?1:0)?0:1];
-const canEdit=()=>!Net.on||!Net.pub&&!!Net.r?.host?.me,crowded=()=>[0,4].every(s=>[0,1,2,3].some(i=>!vacant(s+i)));
+const canEdit=()=>!Net.on||!Net.pub&&!!Net.r?.host?.me,crowded=()=>true,alone=()=>[0,1,2,3,4,5,6,7].every(j=>vacant(j)||j===Net.seat),noRival=()=>[0,1,2,3].every(i=>vacant((Net.seat>3?0:4)+i));
 const owner=j=>{const p=Net.r?.seats[j];return p&&p.live?p:Net.r?.host};
 const BOT=['Mango','Kiwi','Biscuit','Pepper','Noodle','Pixel','Turbo','Waffle'],who=j=>{const p=Net.on&&Net.r?.seats[j];return j===Net.seat?me():p?p.name:'Bot '+BOT[j]};
 
@@ -1215,11 +1216,13 @@ const netSay=t=>{$('nsay').textContent=t;$('nsay').hidden=!t},lock=b=>{for(const
 let slots='';
 let sel=-1,tmOpen=false;
 const saveTeams=()=>{if(!Net.on)save('ink3dTeams',JSON.stringify({s:packTeams(teams),n:teams.n}));slots='';if(Net.on&&Net.r)drawRoom();else drawSlots();goSay()};
-const goSay=()=>{if(at==='home'){$('go').disabled=!crowded();$('go').textContent=crowded()?'Play with bots':'Add a rival first'}};
+const goSay=()=>{if(at==='home'){$('go').disabled=!crowded();$('go').textContent=alone()?'Play alone':noRival()?'Play, no rivals':'Play with bots'};soloSay()};
+const soloSay=()=>{const b=$('solo'),off=rules().s.every(x=>!x.on);b.hidden=!canEdit();b.setAttribute('aria-pressed',off);b.textContent=off?'Bring the bots back':'Just me, no bots'};
+$('solo').onclick=()=>{if(!canEdit())return;const on=rules().s.every(x=>!x.on)?1:0;for(const x of rules().s)x.on=on;sel=-1;saveTeams();soloSay()};
 function drawSlots(){ // both teams, yours on the left
   const done=at==='over',edit=canEdit(),t=rules(),lv=Net.on&&!edit?num(Net.m?.dl,1,3,1)|0:pick('opp'),open=done||at==='room'||at==='home'&&tmOpen,play=done||tab==='play';
   const n=[0,1].map(h=>[0,1,2,3].filter(i=>!vacant((h*4+i)^Net.seat)).length);
-  $('slots').hidden=!open||!play;$('tmB').hidden=at!=='home'||tab!=='play';$('tmE').hidden=done||!open||!play||Net.pub&&Net.on;$('tmB').setAttribute('aria-expanded',tmOpen);$('tmB').innerHTML=`<span>Teams: ${n[0]} against ${n[1]}</span><small>${tmOpen?'Close':'Edit teams'}</small>`;
+  soloSay();$('slots').hidden=!open||!play;$('tmB').hidden=at!=='home'||tab!=='play';$('tmE').hidden=done||!open||!play||Net.pub&&Net.on;$('tmB').setAttribute('aria-expanded',tmOpen);$('tmB').innerHTML=`<span>Teams: ${n[0]} against ${n[1]}</span><small>${tmOpen?'Close':'Edit teams'}</small>`;
   $('size').hidden=!edit;$('size').querySelectorAll('input').forEach(e=>e.checked=n[0]===n[1]&&+e.value===n[0]);const mine=Net.seat>3?1:0;for(const h of[0,1]){const e=$('tn'+h),v=t.n[h?1-mine:mine];e.readOnly=!edit;if(document.activeElement!==e&&e.value!==v)e.value=v}
   if(sel>=0&&(done||!open||!play||!edit||person(sel)||vacant(sel)))sel=-1;
   const st=Net.on&&Net.m?.st&&mode==='over'&&!Net.r.host.me?Net.m.st:tally,L=ORDER.map(k=>{const j=k^Net.seat,p=Net.on&&Net.r?.seats[j],no=vacant(j),c=t.s[j],bot=!person(j);
@@ -1240,7 +1243,7 @@ $('opp').addEventListener('change',()=>{slots='';if(at==='home'||at==='room')dra
 $('edT').onclick=()=>{wake();if(Net.on)show('room');else{begin('menu');tmOpen=true;show('home')}};
 function drawRoom(){
   if(at!=='room'&&at!=='over')return;if(at==='over'||tab==='play')drawSlots();const h=Net.r.host.me,go=$('go'),m=Net.m,set=(e,k,v)=>{if(e[k]!==v)e[k]=v};
-  set(go,'disabled',!h&&!Net.pub||Net.pub||h&&!crowded());set(go,'textContent',Net.pub?m?.in>0?`Starts in ${m.in}`:'Starting':h?!crowded()?'Add a rival first':at==='over'?'Play again':'Start':`Waiting for ${Net.r.host.name}`);
+  set(go,'disabled',!h&&!Net.pub||Net.pub||h&&!crowded());set(go,'textContent',Net.pub?m?.in>0?`Starts in ${m.in}`:'Starting':h?at==='over'?'Play again':alone()?'Start alone':'Start':`Waiting for ${Net.r.host.name}`);
   set($('opp'),'hidden',!h);set($('tim'),'hidden',!h);const o=Net.seat>3?0:4;set($('side'),'disabled',[0,1,2,3].every(i=>Net.r.seats[o+i]));if($('rcode').textContent!==Net.code)$('rcode').textContent=Net.code}
 function pause(){if(!on())return;letGo();if(Net.on){idle=true;show('paused','Menu','The match is still running.')}else{mode='paused';show('paused')}if(locked)document.exitPointerLock()}
 function resume(){if(mode==='paused')mode='play';idle=false;$('panel').hidden=true;hud(true);grab()}
