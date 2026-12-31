@@ -102,3 +102,6 @@ $('padF').hidden=!coarse;
 r("['Left','Drag to move'],['Right','Drag to aim'],['Fire','Hold, drag to aim'],['Gun','Tap to change']","['Stick','Drag to move'],['Other side','Drag to aim'],['Fire','Hold, drag to aim'],['Gun','Tap an arrow']")
 r("#touch #tb.off{opacity:calc(var(--o,1)*.62)}","#touch #tb.off{opacity:calc(var(--o,1)*.62)}body:not(.editing) #touch #tb.lite.off{display:none}")
 r("stats:()=>({","pads:()=>({on:padOn,my:padMy,stick:stick&&[stick.x,stick.y],aim:!!aim,fire,gun,mode,jump:jumpQ,yaw}),stats:()=>({")
+# Auto picks Low or Medium only; High is for those who choose it. Phones start on Low and go up to Medium when the menu runs smoothly.
+r("most3=3,making","most3=2,making");r("+localStorage.ink3dMost||3","Math.min(2,+localStorage.ink3dMost||2)");r("if(v>=1&&v<=3)auto=v;","if(v>=1&&v<=3)auto=Math.min(2,v);");r("{most3=3;auto=0;save('ink3dMost',3)","{most3=2;auto=0;save('ink3dMost',2)")
+r("auto||=Math.min(most3,guess())","auto||=coarse?1:Math.min(most3,guess())")

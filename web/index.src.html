@@ -1262,17 +1262,17 @@ const chip=(()=>{try{const x=gl?.getExtension('WEBGL_debug_renderer_info');retur
 const guess=()=>{const m=navigator.deviceMemory||8,c=navigator.hardwareConcurrency||4;
   if(/swiftshader|llvmpipe|basic render|software|mali-(4|t|g3|g5[0-2])|adreno[^0-9]*[2-5]\d\d\b|powervr|videocore/i.test(chip)||m<=3||c<=2)return 1;
   if(/rtx|gtx 1[0-9]{3}|radeon rx|radeon pro|arc\(?(tm)?\)? a|apple m[1-9]/i.test(chip)&&!coarse)return 3;return coarse&&(m<=4||c<=4)||/hd graphics/i.test(chip)?1:2};
-let auto=0,most3=3,making=null,topT=0,casting=true,settle=0,rough=0,holdUp=1,upAt=-1e9,keptT=0,keptS=0;
+let auto=0,most3=2,making=null,topT=0,casting=true,settle=0,rough=0,holdUp=1,upAt=-1e9,keptT=0,keptS=0;
 // The size that worked last time on this level, or a fair first guess.
-const first=()=>{let v=0;try{v=+localStorage['ink3dScale'+lev]}catch{}return v>=.3&&v<=1?v:[0,.62,.58,.62][lev]},least=()=>Math.min([0,9e4,2.3e5,4.4e5][lev],cv.width*cv.height*.4);try{const v=+localStorage.ink3dAuto;if(v>=1&&v<=3)auto=v;most3=+localStorage.ink3dMost||3}catch{}
+const first=()=>{let v=0;try{v=+localStorage['ink3dScale'+lev]}catch{}return v>=.3&&v<=1?v:[0,.62,.58,.62][lev]},least=()=>Math.min([0,9e4,2.3e5,4.4e5][lev],cv.width*cv.height*.4);try{const v=+localStorage.ink3dAuto;if(v>=1&&v<=3)auto=Math.min(2,v);most3=Math.min(2,+localStorage.ink3dMost||2)}catch{}
 const QN=['Auto','Low','Medium','High'];
-function quality(){const q=pick('gfx');lev=q||(auto||=Math.min(most3,guess()));rich=lev===3;cap=[0,3.4e5,coarse?6.5e5:9e5,2.2e6][lev];ceil=1;holdUp=1;scale=first();calmT=0;ema=16;settle=performance.now()+900;$('gfxL').textContent='Graphics'+(q?'':': '+QN[lev]+' picked for this device');
+function quality(){const q=pick('gfx');lev=q||(auto||=coarse?1:Math.min(most3,guess()));rich=lev===3;cap=[0,3.4e5,coarse?6.5e5:9e5,2.2e6][lev];ceil=1;holdUp=1;scale=first();calmT=0;ema=16;settle=performance.now()+900;$('gfxL').textContent='Graphics'+(q?'':': '+QN[lev]+' picked for this device');
   if(made!==undefined&&made!==kind()&&!making&&!gl.isContextLost()){ready=false;for(const t of [tf,tw,tl,ta])gl.deleteTexture(t);making=setupGL(true).then(()=>{ready=true;making=null;ceil=1;scale=first();calmT=0;ema=16;settle=performance.now()+900;if(made!==kind())quality()}).catch(e=>{making=null;console.error(e);if(lev>1&&!gl.isContextLost()){most3=auto=1;$('q1').checked=true;quality()}})}}
 // Too slow even with a small picture: one level down. Easily fast in the menu: one level up.
 function adapt(dt){if(pick('gfx')||making||!ready)return;const px=fw*fh;
   if(ema>25&&lev>1&&px<[0,0,2.6e5,5.2e5][lev]&&calmT>200){auto=lev-1;most3=auto;save('ink3dAuto',auto);save('ink3dMost',most3);quality();topT=0;return}
   topT=mode==='menu'&&ema<17.6&&scale*1.15>=Math.min(1,Math.sqrt(cap/(cv.width*cv.height)))?topT+dt:0;if(topT>5000&&lev<most3&&!(coarse&&lev===2)){auto=lev+1;save('ink3dAuto',auto);topT=0;quality()}}
-for(const k of [0,1,2,3])$('q'+k).onchange=()=>{save('ink3dQ',pick('gfx'));if(!pick('gfx')){most3=3;auto=0;save('ink3dMost',3);save('ink3dAuto',0)}quality()};
+for(const k of [0,1,2,3])$('q'+k).onchange=()=>{save('ink3dQ',pick('gfx'));if(!pick('gfx')){most3=2;auto=0;save('ink3dMost',2);save('ink3dAuto',0)}quality()};
 for(const k of [0,1])$('sky'+k).onchange=()=>{setNight(k);quality();save('ink3dNight',k)};
 $('snd').onclick=()=>{loud=!loud;wake();if(!loud)band(false);else band(mode==='play'&&cd<=0);$('snd').textContent=loud?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',loud);save('ink3dSound',loud?1:0)};
 let softOn=!calm,softBy=.65;const softSay=()=>{const off=!softOn||lev===1;$('softB').textContent=softOn?'Soft motion on':'Soft motion off';$('softB').setAttribute('aria-pressed',softOn);$('softL').firstChild.data='Soft motion, '+Math.round(softBy*100)+'%'+(softOn&&lev===1?' (off with Low graphics)':'');$('soft').disabled=!softOn};
