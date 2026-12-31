@@ -115,6 +115,15 @@ letters=[
 ([(1267,388),(1342,115),(1424,115),(1490,387),(1432,387),(1419,335),(1341,335),(1325,388)], [[(1349,299),(1416,299),(1384,174),(1378,174)]]),
 (seq((1533,106),(1634,106),(1695,106,1718,137,1718,191),(1718,231,1699,251,1672,263),(1731,388),(1671,388),(1620,272),(1590,272),(1593,388),(1536,388)),[seq((1589,145),(1589,242),(1625,242),(1654,242,1665,222,1665,192),(1665,160,1653,145,1624,145))]),
 (seq((1958,174),(1907,174),(1906,151,1894,142,1869,142),(1849,142,1830,151,1830,174),(1830,226,1979,220,1979,322),(1979,377,1931,402,1871,402),(1809,402,1769,375,1769,320),(1825,320),(1825,351,1845,363,1876,363),(1901,363,1919,351,1919,328),(1919,269,1769,283,1769,177),(1769,125,1811,102,1868,102),(1927,102,1958,133,1958,174))[:-1],[])]
+def fluid(L,H,i):
+ o=solid('Ink • '+('cobalt' if i>2 else 'tangerine'),L,-23,1,blue if i>2 else orange,0,H)
+ bm=bmesh.new();bm.from_mesh(o.data)
+ geom=list(bm.verts)+list(bm.edges)+list(bm.faces)
+ cut=bmesh.ops.bisect_plane(bm,geom=geom,dist=1e-6,plane_co=P(0,181,0),plane_no=(0,1,0),clear_outer=True)
+ edges=[e for e in cut['geom_cut'] if isinstance(e,bmesh.types.BMEdge) and e.is_valid and e.is_boundary]
+ bmesh.ops.holes_fill(bm,edges=edges)
+ bm.to_mesh(o.data);bm.free();o.data.update()
+ return o
 for i,(L,H) in enumerate(letters):
  char='INKWARS'[i];group('%02d   /   %s'%(i+1,char));parent=obj('Letter '+char,None);parent.empty_display_size=.1
  if winding(L)<0:L=L[::-1]
@@ -130,6 +139,7 @@ for i,(L,H) in enumerate(letters):
   band('Inner seal',inset(ring,-2.3),0,5,shadow,.7,3.3)
   band('Glass edge',inset(ring,.8),-.5,3.2,frame,.5,2.3)
  solid('Smoked glass '+char,L,-16,0,glass,.75,H)
+ fluid(L,H,i)
  print('formed',char,flush=True)
 b.context.preferences.filepaths.save_version=0
 b.context.view_layer.update()
