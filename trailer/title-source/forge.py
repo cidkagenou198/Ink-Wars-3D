@@ -234,6 +234,13 @@ for r,z,m in [(19,-36,iron),(16,-30,trim),(12,-24,edge),(9,-18,steel)]:cyl('Regu
 bolt(1795,457,7,-11,True)
 for x,y,r in [(1300,60,12),(1317,60,12),(278,457,11),(298,457,11),(319,457,11)]:
  lathe('Binding',(x-6,y,-39),(x+6,y,-39),[(0,r+.5),(1,r+.5)],trim,32,.8)
+cyl('Instrument',914,241,-43,23,25,iron,48,1.8)
+cyl('Brass rim',914,241,-18,21,4,trim,48)
+ivory=mat('Enamel',(.82,.73,.52),.14,.42,glow=.24)
+cyl('Dial',914,241,-14,17,2,ivory,48)
+for i in range(19):
+ t=pi*(.76+1.46*i/18);line('Tick',[(914+r*cos(t),241+r*sin(t),-11) for r in (11 if i%3==0 else 13,15)],.65,shadow if i<15 else trim)
+line('Needle',[(907,248,-10),(924,231,-10)],1.3,shadow);cyl('Pin',914,241,-10,2.5,1,trim)
 b.context.preferences.filepaths.save_version=0
 b.context.view_layer.update()
 def save():
