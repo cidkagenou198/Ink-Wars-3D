@@ -123,6 +123,19 @@ def bolt(x,y,r=7,z=12,hex=False):
  if hex:
   cyl('M16',x,y,z+1,r,5.4,edge,6,1);cyl('Stud',x,y,z+6.4,r*.5,1.5,steel,16)
  else:lathe('Rivet',(x,y,z+1),(x,y,z+5),[(0,r*.94),(.5,r*.92),(.85,r*.74),(1,r*.55)],edge,16)
+def line(n,pts,r,m):
+ cr=b.data.curves.new(n,'CURVE');cr.dimensions='3D';cr.resolution_u=4;cr.bevel_depth=r*S;cr.bevel_resolution=3;cr.use_fill_caps=True
+ sp=cr.splines.new('POLY');sp.points.add(len(pts)-1)
+ for p,v in zip(sp.points,pts):p.co=(*P(*v[:3]),1);p.radius=v[3] if len(v)>3 else 1
+ cr.materials.append(m);return obj(n,cr)
+def roundline(n,pts,r,m,z,rad=22):
+ v=list(map(Vector,pts));curve=[v[0]]
+ for i,p in enumerate(v[1:-1],1):
+  a=v[i-1]-p;d=v[i+1]-p;l=min(a.length*.48,d.length*.48,rad)
+  for j in range(11):
+   t=j/10;curve.append(p+l*(a.normalized()*(1-t)**2+d.normalized()*t*t))
+ curve.append(v[-1]);return line(n,[(x,y,z) for x,y in curve],r,m)
+
 letters=[
 ([(181,124),(253,124),(249,381),(173,381)],[]),
 ([(344,115),(398,115),(483,272),(490,275),(493,115),(551,115),(549,389),(486,389),(406,232),(399,232),(394,388),(334,388)],[]),
@@ -172,6 +185,55 @@ group('08   /   Joint hardware')
 for x,y in [(165,244),(264,244),(327,312),(555,250),(607,250),(1485,323)]:
  solid('Clamp',[(x-14,y-14),(x+14,y-14),(x+14,y+14),(x-14,y+14)],-25,10,frame,2)
  bolt(x,y,5,10)
+group('09   /   Manifolds and valves')
+def spool(x,y,r=11,m=steel,vertical=False,z=-39,len1=15):
+ l=len1*.5
+ a=(x,y-l,z) if vertical else (x-l,y,z);d=(x,y+l,z) if vertical else (x+l,y,z)
+ lathe('Pipe fitting',a,d,[(0,r),(.14,r*1.18),(.28,r*1.18),(.29,r*1.08),(.71,r*1.08),(.72,r*1.18),(.86,r*1.18),(1,r)],m,32)
+def pipe(pt,r,m,parts=[],z=-39):
+ roundline('Return pipe',pt,r,m,z,r*2.3)
+ for x,y,v in parts:spool(x,y,r*1.13,m,v,z,r*1.28)
+def valve(x,y,m):
+ lathe('Gate valve',(x-24,y,-39),(x+24,y,-39),[(0,12),(.23,13),(.39,16),(.61,16),(.77,13),(1,12)],m)
+ for s in [-1,1]:spool(x+s*27,y,12,m,False,-39,13)
+ lathe('Spindle',(x,y-11,-39),(x,y-34,-39),[(0,8),(.38,8),(.39,5),(1,5)],trim)
+ line('Valve wheel',[(x+21*cos(t*pi/40),y-32+3.8*sin(t*pi/40),-39+21*sin(t*pi/40)) for t in range(81)],3.7,trim)
+ for i in range(4):
+  a=i*pi/2+.44;line('Wheel spokes',[(x,y-32,-39),(x+20*cos(a),y-32+3.8*sin(a),-39+20*sin(a))],2.4,trim)
+pipe([(231,110),(231,61),(420,61)],10,steel,[(231,85,1),(266,61,0),(402,61,0)])
+pipe([(405,61),(533,61),(533,112)],9,trim,[(503,61,0),(533,85,1)])
+pipe([(381,61),(381,110)],8,steel,[(381,85,1)])
+valve(312,61,steel)
+pipe([(188,193),(126,193),(126,318),(183,318)],10,trim,[(155,193,0),(126,217,1),(126,300,1),(153,318,0)])
+spool(126,254,16,trim,True,-39,43)
+cyl('Bleed valve',120,254,-40,10,29,trim)
+bolt(120,254,8,-11,True)
+line('Side wheel',[(88+6*sin(t*pi/40),254+16*cos(t*pi/40),-33+16*sin(t*pi/40)) for t in range(81)],3,trim)
+line('Spindle',[(88,254,-33),(126,254,-33)],5,trim)
+pipe([(220,397),(220,457),(325,457)],11,iron,[(220,428,1),(254,457,0)])
+pipe([(311,457),(465,457),(504,420),(504,396)],10,trim,[(400,457,0),(346,457,0)])
+pipe([(390,405),(390,457)],8,trim,[(390,430,1)])
+pipe([(538,401),(538,458),(655,458),(655,404)],10,trim,[(563,458,0),(627,458,0),(655,428,1),(538,428,1)])
+pipe([(250,317),(347,317)],6,steel,[(289,317,0)])
+pipe([(545,250),(628,250)],11,trim,[(587,250,0)])
+pipe([(795,166),(847,195),(847,318),(870,346),(823,373)],10,trim,[(819,177,0),(847,210,1),(847,248,1),(847,279,1),(838,363,0)])
+pipe([(755,274),(805,261),(847,261)],7,trim,[(814,261,0)])
+pipe([(844,314),(912,314),(937,374),(1000,374)],9,steel,[(879,314,0),(933,354,1),(973,374,0)])
+pipe([(957,178),(898,183),(923,290),(997,290)],8,steel,[(908,209,1),(921,275,1),(955,290,0)])
+pipe([(1241,107),(1241,60),(1378,60),(1378,110)],11,steel,[(1241,83,1),(1271,60,0),(1349,60,0),(1378,83,1)])
+pipe([(1438,169),(1483,169),(1484,224),(1541,224)],7,steel,[(1455,169,0),(1484,191,1)])
+pipe([(1634,110),(1634,61),(1826,61)],9,trim,[(1634,85,1),(1664,61,0),(1711,61,0),(1819,61,0)])
+pipe([(1725,61),(1725,96),(1684,122)],6,trim,[(1725,79,1)])
+valve(1776,61,trim)
+pipe([(1824,61),(1854,61),(1854,109)],10,steel,[(1854,83,1)])
+pipe([(1677,285),(1744,285),(1795,237)],8,steel,[(1713,285,0)])
+pipe([(1559,396),(1559,457),(1870,457),(1870,391)],10,iron,[(1559,430,1),(1590,457,0),(1670,457,0),(1740,457,0),(1844,457,0),(1870,430,1)])
+pipe([(1685,400),(1685,457)],8,iron,[(1685,437,1)])
+spool(1795,457,15,steel,False,-39,77)
+for r,z,m in [(19,-36,iron),(16,-30,trim),(12,-24,edge),(9,-18,steel)]:cyl('Regulator',1795,457,z,r,7,m)
+bolt(1795,457,7,-11,True)
+for x,y,r in [(1300,60,12),(1317,60,12),(278,457,11),(298,457,11),(319,457,11)]:
+ lathe('Binding',(x-6,y,-39),(x+6,y,-39),[(0,r+.5),(1,r+.5)],trim,32,.8)
 b.context.preferences.filepaths.save_version=0
 b.context.view_layer.update()
 def save():
