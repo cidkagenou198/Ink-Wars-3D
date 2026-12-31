@@ -1,0 +1,1 @@
+cd .; python3 title.py $1 2>&1 | grep -v "^Info" | tail -5; n=${#1}; rm -rf out/t; BLOODSHOT_TRACE=cpu timeout 500 bloodshot/target/ink_wars --set pack=packs/title.pack --set fog=0 --set spp=$2 --set bounces=4 --set smooth=0 --set bloom=0.3 --size $3 --scale 1 --stills out/t --at $(seq -s, 0 $((n-1)) | sed 's/\([0-9]*\)/f\1/g') 2>&1 | tail -1; python3 clean.py out/t out/tc
