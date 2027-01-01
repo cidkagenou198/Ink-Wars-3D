@@ -255,6 +255,27 @@ for x,y,w,end in [(354,378,21,498),(803,377,23,495),(1042,378,19,460),(1298,378,
 for x,y,r in [(773,452,3),(449,504,2.5),(1042,482,2.1),(1299,455,3.8),(1471,478,5.5),(1795,417,3.3)]:
  blob(x,y,19,r,fire if x<900 else water)
 
+for i,(px,py) in enumerate([(216,251),(442,251),(716,251),(1108,251),(1383,251),(1618,251),(1874,251)]):
+ char='INKWARS'[i];parent=b.data.objects['Letter '+char];C=parent.users_collection[0]
+ for o in list(b.data.objects):
+  if o.type not in ('CURVE','MESH') or o.parent:continue
+  if o.users_collection[0].name.startswith(('08','10')):
+   x=o.data.vertices[0].co.x/S+1024 if o.type=='MESH' else o.data.splines[0].points[0].co.x/S+1024
+   if o.users_collection[0].name.startswith('10') and abs(x-449)<1:continue
+   if i==sum(x>k for k in [299,581,900,1246,1516,1769]):o.parent=parent
+ point=P(px,py,-33);parent.location=point
+ for o in parent.children:
+  if o.type=='MESH':o.data.transform(Matrix.Translation(-point))
+  elif o.type=='CURVE':o.data.transform(Matrix.Translation(-point))
+parent=None
+for c in sc.collection.children:
+ if c.name.startswith('09'):
+  C=c;par=obj('Plumbing',None);par.empty_display_size=.15
+  for o in list(C.objects):
+   if o!=par:o.parent=par
+master=b.data.objects.new('INK WARS    /    Master',None);sc.collection.objects.link(master);master.empty_display_size=.22
+for o in list(sc.objects):
+ if not o.parent and o.type not in ('CAMERA','LIGHT') and o!=master:o.parent=master
 b.context.preferences.filepaths.save_version=0
 b.context.view_layer.update()
 def save():
