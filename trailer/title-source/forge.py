@@ -241,6 +241,20 @@ cyl('Dial',914,241,-14,17,2,ivory,48)
 for i in range(19):
  t=pi*(.76+1.46*i/18);line('Tick',[(914+r*cos(t),241+r*sin(t),-11) for r in (11 if i%3==0 else 13,15)],.65,shadow if i<15 else trim)
 line('Needle',[(907,248,-10),(924,231,-10)],1.3,shadow);cyl('Pin',914,241,-10,2.5,1,trim)
+group('10   /   Flow')
+def drip(x,y,width,bottom,m):
+ h=bottom-y
+ prof=[(0,width),(.06,width*.75),(.14,width*.42),(.25,width*.22),(.52,width*.12),(.68,width*.115),(.78,width*.17),(.86,width*.25),(.92,width*.265),(.97,width*.2),(1,.32)]
+ z=-33 if x==449 else (1 if x==1943 else 11)
+ lathe('Gravity drop',(x,y,z),(x,bottom,z+6),prof,m,32)
+def blob(x,y,z,r,m):
+ lathe('Suspended bead',(x,y-r,z),(x,y+r,z),[((1-cos(pi*i/12))/2,max(.06,r*sin(pi*i/12))) for i in range(13)],m,20)
+for x,y,w,end in [(354,378,21,498),(803,377,23,495),(1042,378,19,460),(1298,378,12,433),(1470,378,18,455),(1709,378,23,505),(1943,380,13,442),(523,378,12,415),(821,398,8,438),(371,392,7,420),(449,453,9,490)]:
+ m=fire if x<900 else water
+ drip(x,y,w,end,m)
+for x,y,r in [(773,452,3),(449,504,2.5),(1042,482,2.1),(1299,455,3.8),(1471,478,5.5),(1795,417,3.3)]:
+ blob(x,y,19,r,fire if x<900 else water)
+
 b.context.preferences.filepaths.save_version=0
 b.context.view_layer.update()
 def save():
