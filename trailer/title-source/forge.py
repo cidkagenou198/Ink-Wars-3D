@@ -185,6 +185,22 @@ group('08   /   Joint hardware')
 for x,y in [(165,244),(264,244),(327,312),(555,250),(607,250),(1485,323)]:
  solid('Clamp',[(x-14,y-14),(x+14,y-14),(x+14,y+14),(x-14,y+14)],-25,10,frame,2)
  bolt(x,y,5,10)
+group('99   /   Studio')
+cam=obj('Title camera',b.data.cameras.new('Telephoto'));sc.camera=cam
+def light(n,pos,energy,wh,color):
+ l=b.data.lights.new(n,'AREA');l.energy=energy*.74;l.color=color;l.shape='RECTANGLE';l.size,l.size_y=wh;o=obj(n,l);o.location=pos;o.rotation_euler=(-Vector(pos)).to_track_quat('-Z','Y').to_euler()
+light('Strip',(-2,4,3),390,(7,.65),(1,.925,.81))
+light('Glint',(6,1,2),94,(1,4),(.65,.79,1))
+light('Left',(-6,-1,2),135,(.8,3),(.98,.79,.59))
+light('Kicker',(0,3,-2),530,(9,1),(.72,.84,1))
+light('Bounce',(1,-4,2),110,(5,.6),(.62,.76,1))
+def shot(n,angle,w,h,size):
+ cam.data.type='ORTHO';cam.data.ortho_scale=size
+ cam.location=Vector((sin(angle),-.18*abs(angle),cos(angle)))*15
+ cam.rotation_mode='YXZ';cam.rotation_euler=(atan(.18*abs(angle)),angle,0)
+ sc.render.resolution_x=w;sc.render.resolution_y=h;sc.render.filepath=str(D/(n+'.png'))
+ b.ops.render.render(write_still=True)
+
 group('09   /   Manifolds and valves')
 def spool(x,y,r=11,m=steel,vertical=False,z=-39,len1=15):
  l=len1*.5
@@ -276,6 +292,13 @@ for c in sc.collection.children:
 master=b.data.objects.new('INK WARS    /    Master',None);sc.collection.objects.link(master);master.empty_display_size=.22
 for o in list(sc.objects):
  if not o.parent and o.type not in ('CAMERA','LIGHT') and o!=master:o.parent=master
+for a in b.context.screen.areas:
+ if a.type=='VIEW_3D':
+  sp=a.spaces.active;sp.overlay.show_overlays=False
+  sp.shading.type='SOLID';sp.shading.color_type='TEXTURE';sp.shading.light='STUDIO';sp.shading.studio_light='paint.sl';sp.shading.show_cavity=True;sp.shading.show_object_outline=False
+  v=sp.region_3d;v.view_perspective='ORTHO';v.view_distance=6.65;v.view_location=(0,0,0)
+  from mathutils import Euler
+  v.view_rotation=Euler((.04,.21,0),'YXZ').to_quaternion()
 b.context.preferences.filepaths.save_version=0
 b.context.view_layer.update()
 def save():
@@ -284,3 +307,13 @@ def save():
  sc.render.image_settings.color_mode='RGBA';sc.render.image_settings.color_depth='16'
  b.ops.wm.save_as_mainfile(filepath=str(D/'InkWars-Title.blend'),compress=True)
 save()
+if 'proof' in sys.argv:
+ sc.cycles.samples=8
+ shot('Proof',0,1810,500,10.62)
+ shot('Side',-.41,1500,480,10.05)
+else:
+ sc.cycles.samples=12
+ shot('InkWars-Angle',.54,2450,800,9.9)
+ sc.cycles.samples=14;sc.render.image_settings.color_depth='16'
+ shot('InkWars-Title',0,4096,1120,10.62)
+ export()
