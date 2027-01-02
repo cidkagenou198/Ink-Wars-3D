@@ -330,6 +330,7 @@ def export():
  with path.open('rb') as f:
   hdr=f.read(20);data=json.loads(f.read(struct.unpack_from('<I',hdr,12)[0]))
   print('Verified',len(data['meshes']),len(data['images']),[n['name'] for n in data['nodes'] if n['name'].startswith('Letter')],flush=True)
+
 if 'proof' in sys.argv:
  sc.cycles.samples=8
  shot('Proof',0,1810,500,10.62)
@@ -340,4 +341,5 @@ else:
  sc.cycles.samples=14;sc.render.image_settings.color_depth='16'
  shot('InkWars-Title',0,4096,1120,10.62)
  export()
+
 
