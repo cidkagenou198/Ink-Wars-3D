@@ -307,6 +307,29 @@ def save():
  sc.render.image_settings.color_mode='RGBA';sc.render.image_settings.color_depth='16'
  b.ops.wm.save_as_mainfile(filepath=str(D/'InkWars-Title.blend'),compress=True)
 save()
+def export():
+ import json,struct
+ for m in [plate,glass,frame,blue,orange]:
+  nt=m.node_tree;p=nt.nodes.get('Principled BSDF');tex=next(x for x in nt.nodes if x.type=='TEX_IMAGE')
+  nt.links.new(tex.outputs[0],p.inputs[0])
+  if m in (orange,blue,glass):p.inputs['Emission Strength'].default_value=.6
+ for m in b.data.materials:
+  if m.node_tree:
+   p=m.node_tree.nodes.get('Principled BSDF')
+   if p:
+    for l in list(p.inputs['Normal'].links):m.node_tree.links.remove(l)
+ b.ops.object.select_all(action='DESELECT')
+ for o in sc.objects:
+  if o.type=='CURVE':o.select_set(True);b.context.view_layer.objects.active=o
+ b.ops.object.convert(target='MESH')
+ b.ops.object.select_all(action='DESELECT')
+ for o in sc.objects:
+  if o.type in ('MESH','EMPTY'):o.select_set(True)
+ path=D/'InkWars-Title.glb'
+ b.ops.export_scene.gltf(filepath=str(path),export_format='GLB',use_selection=True,export_apply=True,export_image_format='AUTO',export_animations=False)
+ with path.open('rb') as f:
+  hdr=f.read(20);data=json.loads(f.read(struct.unpack_from('<I',hdr,12)[0]))
+  print('Verified',len(data['meshes']),len(data['images']),[n['name'] for n in data['nodes'] if n['name'].startswith('Letter')],flush=True)
 if 'proof' in sys.argv:
  sc.cycles.samples=8
  shot('Proof',0,1810,500,10.62)
@@ -317,3 +340,4 @@ else:
  sc.cycles.samples=14;sc.render.image_settings.color_depth='16'
  shot('InkWars-Title',0,4096,1120,10.62)
  export()
+
